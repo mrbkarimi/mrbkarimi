@@ -13,7 +13,9 @@ const DEFAULTS = {
   studentAccess: true,   // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
   footer: '',            // text at the bottom of the sign-in / examiner / student page, e.g. 'Developed by ...'
   round: 'Fall 26-27',   // name of the CURRENT round; each finished round is archived under its own name
-  defaultJury: 2         // approvals needed to confirm a form, INCLUDING the examiner's own (1-5); the admin can set it per examiner
+  defaultJury: 2,        // approvals needed to confirm a form, INCLUDING the examiner's own (1-5); the admin can set it per examiner
+  studentNote: 'Please contact your examiner by e-mail to arrange the day and time of your interview and to get any other information about your summer training evaluation.',
+  contactDue: ''         // optional: last day/time for students to contact their examiner ('yyyy-MM-ddTHH:mm')
 };
 const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
@@ -70,13 +72,14 @@ function validDue_(x) {   // real calendar check (the date parser alone may roll
   const n = m.slice(1).map(Number), d = new Date(Date.UTC(n[0], n[1] - 1, n[2], n[3], n[4]));
   return d.getUTCFullYear() === n[0] && d.getUTCMonth() === n[1] - 1 && d.getUTCDate() === n[2] && n[3] < 24 && n[4] < 60;
 }
-function dueMs_(s) {
-  if (!s.dueDate || !validDue_(s.dueDate)) return null;
+function localMs_(str) {
+  if (!str || !validDue_(str)) return null;
   try {
-    const ms = Utilities.parseDate(s.dueDate, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm").getTime();
+    const ms = Utilities.parseDate(str, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm").getTime();
     return isNaN(ms) ? null : ms;
   } catch (e) { return null; }
 }
+function dueMs_(s) { return localMs_(s.dueDate); }
 function dueText_(ms) {
   const tz = Session.getScriptTimeZone();
   return ms === null ? '' : Utilities.formatDate(new Date(ms), tz, "EEEE, d MMMM yyyy 'at' HH:mm") + ' (' + tz + ')';
@@ -283,7 +286,9 @@ function getMyExaminer(t) {
   const byNo = who.indexOf('no:') === 0;   // signed in with the student number, or with an e-mail
   const mine = allStudents_().filter(x => byNo ? x.no === who.slice(3) : (normEmail_(x.email) === who || normEmail_(x.email2) === who));
   if (!mine.length) throw new Error('You are not in the student list any more.');
-  return { title: s.title, students: mine.map(x => ({ no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail })) };
+  const cd = localMs_(s.contactDue);
+  return { title: s.title, note: s.studentNote, contactDueMs: cd, contactDueText: dueText_(cd), serverNow: Date.now(),
+           students: mine.map(x => ({ no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail })) };
 }
 
 /* ===================== examiner: students ===================== */
@@ -495,13 +500,15 @@ function adminOverview(t) {
 
 function adminSaveSettings(t, o) {
   adm_(t);
-  const due = norm_(o.dueDate);
+  const due = norm_(o.dueDate), contactDue = norm_(o.contactDue);
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
+  if (contactDue && !validDue_(contactDue)) throw new Error('The date for students to contact their examiner is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
-              defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury };
+              defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }

@@ -184,6 +184,8 @@
       <div class="chk"><input id="s_rem" type="checkbox"><span>Send a reminder e-mail once a day, from 2 days before the due date until the due date, to every examiner who is not finished (around 09:00)</span></div>
       <div class="hint" id="remInfo"></div>
       <label class="f">Default number of approvals needed to confirm a form, including the examiner's own (1-5). You can set a different number for each examiner in the table on the Overview tab.</label><input id="s_jury" type="number" min="1" max="5" step="1">
+      <label class="f">Message shown to students on their page (for example: contact your examiner about the interview day). Leave empty for none.</label><textarea id="s_snote" style="font-family:inherit;min-height:80px"></textarea>
+      <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
       <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their E-mail or Second E-mail from the list, using a one-time code) to see who their examiner is. They cannot see grades.</span></div>
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
@@ -238,7 +240,7 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -356,7 +358,7 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value});
 }
 function remindNow(){
   const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }
