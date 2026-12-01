@@ -10,7 +10,8 @@ const DEFAULTS = {
   dueDate: '',           // 'yyyy-MM-ddTHH:mm' in the script time zone; empty = no due date
   lockAfterDue: true,    // true = nobody can save after the due date
   reminders: true,       // daily e-mail to examiners who are not finished, from 2 days before the due date
-  studentAccess: true    // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
+  studentAccess: true,   // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
+  footer: ''             // text at the bottom of the sign-in / examiner / student page, e.g. 'Developed by ...'
 };
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
@@ -48,7 +49,7 @@ function doGet(e) {
   const admin = e && e.parameter && e.parameter.page === 'admin';
   const s = getSettings_();
   const t = HtmlService.createTemplateFromFile(admin ? 'Admin' : 'Index');
-  t.info = JSON.stringify({ title: s.title, open: s.open, announcement: s.announcement,
+  t.info = JSON.stringify({ title: s.title, open: s.open, announcement: s.announcement, footer: s.footer,
                             otpMinutes: OTP_MINUTES }).replace(/</g, '\\u003c');
   return t.evaluate().setTitle(admin ? 'Admin - ' + s.title : s.title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -414,7 +415,7 @@ function adminSaveSettings(t, o) {
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
-              studentAccess: !!o.studentAccess };
+              studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200) };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
