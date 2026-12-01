@@ -455,6 +455,47 @@ function adminExportSheet(t) {
   return { url: ss.getUrl() };
 }
 
+/** Admin: add one student to the list. */
+function adminAddStudent(t, o) {
+  adm_(t);
+  o = o || {};
+  const no = normNo_(o.no), exEmail = normEmail_(o.exEmail), examiner = norm_(o.examiner),
+        first = norm_(o.first), last = norm_(o.last), e1 = norm_(o.email), e2 = norm_(o.email2);
+  if (!validNo_(no)) throw new Error('Enter a valid student number (4-20 letters or digits).');
+  if (!validEmail_(exEmail)) throw new Error('Enter a valid examiner e-mail address.');
+  if (!examiner) throw new Error('Enter the examiner name.');
+  if (!first || !last) throw new Error('Enter the student name and surname.');
+  if (e1 && !validEmail_(normEmail_(e1))) throw new Error('The student e-mail is not valid.');
+  if (e2 && !validEmail_(normEmail_(e2))) throw new Error('The second e-mail is not valid.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (allStudents_().some(x => x.no === no)) throw new Error('Student ' + no + ' is already in the list. To change a student, import the corrected list.');
+    const sh = sheet_('Students'), row = sh.getLastRow() + 1;
+    if (sh.getMaxRows() < row) sh.insertRowsAfter(sh.getMaxRows(), row - sh.getMaxRows());
+    sh.getRange(row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
+    audit_('admin', 'ADD', no, JSON.stringify({ examiner: exEmail }));
+    return { added: no };
+  } finally { lock.releaseLock(); }
+}
+
+/** Admin: remove one student (and everything entered for them). A copy of what was entered is kept in the Audit tab. */
+function adminRemoveStudent(t, noRaw) {
+  adm_(t);
+  const no = normNo_(noRaw);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const st = allStudents_().filter(x => x.no === no)[0];
+    if (!st) throw new Error('Student not found.');
+    const had = !!st.updated;
+    audit_('admin', 'REMOVE', no, JSON.stringify({ name: st.first + ' ' + st.last, examiner: st.exEmail, ratings: RATINGS.map(x => st[x.k]).join(''),
+      mark1: st.mark1, mark2: st.mark2, total: st.total, grade: st.grade, sim: st.sim, appL: st.appL, accL: st.accL, report: st.report, logbook: st.logbook, notes: st.notes }));
+    sheet_('Students').deleteRow(st.row);
+    return { removed: no, hadGrades: had };
+  } finally { lock.releaseLock(); }
+}
+
 /** Parses the pasted/loaded list. Needs: examiner name, examiner e-mail, student number, first name, surname. */
 function parseList_(text) {
   const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
