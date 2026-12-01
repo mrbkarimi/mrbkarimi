@@ -132,12 +132,12 @@
   <div id="pStu" hidden>
     <div class="card">
       <div class="top">
-        <div><b>Student view</b><br><span class="mut">Read-only</span></div>
+        <div><b>Student view</b></div>
         <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
       </div>
       <div id="stuNote" style="margin-top:12px"></div>
       <div id="stuList" style="margin-top:12px"></div>
-      <div class="mut" style="margin-top:12px">This page shows who your examiner is and when to contact them. Grades and evaluation forms are not shown here.</div>
+      <div class="mut" style="margin-top:12px">This page shows who your examiner is and when to contact them.</div>
     </div>
   </div>
 
@@ -226,7 +226,7 @@ let STU={};
 function stuTick(){
   const c=$('stuCnt'); if(!c||!STU.contactDueMs) return;
   const left=STU.contactDueMs-(Date.now()+SKEW);
-  if(left<=0){ c.textContent='The date to contact your examiner has passed.'; c.style.color='var(--err)'; return; }
+  if(left<=0){ c.textContent='The date to contact your examiner has passed. Late contact will not be considered.'; c.style.color='var(--err)'; return; }
   const m=Math.floor(left/60000), d=Math.floor(m/1440), hh=Math.floor(m%1440/60);
   c.textContent='Time left: '+(d?d+' day'+(d>1?'s ':' '):'')+hh+' h '+(m%60)+' min'; c.style.color='';
 }
@@ -236,7 +236,7 @@ function loadStudent(quiet){
       STU=d; SKEW=d.serverNow-Date.now();
       let n=''; 
       if(d.note) n+='<div style="white-space:pre-line">'+esc(d.note)+'</div>';
-      if(d.contactDueText) n+='<div style="margin-top:8px"><b>Please contact your examiner before:</b> '+esc(d.contactDueText)+'<br><span class="cnt" id="stuCnt"></span></div>';
+      if(d.contactDueText) n+='<div style="margin-top:8px"><b>Please contact your examiner before:</b> '+esc(d.contactDueText)+'<br><span class="cnt" id="stuCnt"></span><div style="margin-top:6px;color:var(--err);font-weight:700">Contact after this date will not be considered.</div></div>';
       $('stuNote').innerHTML = n ? '<div class="notice" style="margin:0"><b>What to do now</b><br>'+n+'</div>' : '';
       $('stuList').innerHTML=d.students.map(x=>'<div style="border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px">'+
         '<div class="mut">Student</div><div><b>'+esc(x.no)+'</b> &nbsp; '+esc(x.first+' '+x.last)+'</div>'+
