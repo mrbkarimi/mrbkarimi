@@ -11,8 +11,10 @@ const DEFAULTS = {
   lockAfterDue: true,    // true = nobody can save after the due date
   reminders: true,       // daily e-mail to examiners who are not finished, from 2 days before the due date
   studentAccess: true,   // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
-  footer: ''             // text at the bottom of the sign-in / examiner / student page, e.g. 'Developed by ...'
+  footer: '',            // text at the bottom of the sign-in / examiner / student page, e.g. 'Developed by ...'
+  round: 'Fall 26-27'    // name of the CURRENT round; each finished round is archived under its own name
 };
+const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
@@ -96,6 +98,7 @@ function db_() {
   ensureColumns_(initSheet_(ss, 'Students', STUDENT_HEADERS));
   initSheet_(ss, 'Audit', ['Time', 'Who', 'Action', 'Student', 'Details']);
   initSheet_(ss, 'Archived forms', ARCHIVE_HEADERS());
+  initSheet_(ss, 'Rounds', ROUND_HEADERS);
   return (_ss = ss);
 }
 function initSheet_(ss, name, headers) {
@@ -149,11 +152,12 @@ function rowToStudent_(r, row) {
                s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook;
   return s;
 }
-function allStudents_() {
-  const sh = sheet_('Students'), n = sh.getLastRow();
+function studentsOf_(sh) {
+  const n = sh ? sh.getLastRow() : 0;
   if (n < 2) return [];
   return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2));
 }
+function allStudents_() { return studentsOf_(sheet_('Students')); }
 function pub_(s) {   // what leaves the server for an examiner (no row numbers / examiner e-mail)
   const o = Object.assign({}, s); delete o.row; delete o.exEmail; return o;
 }
@@ -403,7 +407,7 @@ function adminOverview(t) {
     at: fmt_(r[0]), reason: String(r[1]), movedTo: String(r[2]), examiner: String(r[3]), no: String(r[5]), name: r[6] + ' ' + r[7],
     total: r[3 + 7 + RATINGS.length + 2], grade: r[3 + 7 + RATINGS.length + 3], finalizedAt: r[ARCHIVE_HEADERS().length - 2]
   })).reverse() : [];
-  return { settings: getSettings_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
+  return { settings: getSettings_(), round: getSettings_().round, rounds: roundsList_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
            dueText: dueText_(dueMs_(getSettings_())),
            examiners: Object.keys(ex).map(k => ex[k]), archived: archived,
            students: st.map(s => { const o = Object.assign({}, s); delete o.row; return o; }) };
@@ -415,7 +419,8 @@ function adminSaveSettings(t, o) {
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
-              studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200) };
+              studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
+              round: norm_(o.round).slice(0, 60) || DEFAULTS.round };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
@@ -502,9 +507,11 @@ function exportRow_(s) {
              blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy),
              blank(s.finalizedAt), blank(s.finalizedBy)]);
 }
-function exportTable_() { return { headers: exportHeaders_(), rows: allStudents_().map(exportRow_) }; }
-function archiveTable_() {
-  const sh = sheet_('Archived forms'), n = sh.getLastRow(), h = ARCHIVE_HEADERS();
+function exportTableOf_(students) { return { headers: exportHeaders_(), rows: students.map(exportRow_) }; }
+function exportTable_() { return exportTableOf_(allStudents_()); }
+function archiveTable_() { return archiveTableOf_(sheet_('Archived forms')); }
+function archiveTableOf_(sh) {
+  const n = sh ? sh.getLastRow() : 0, h = ARCHIVE_HEADERS();
   const rows = n > 1 ? sh.getRange(2, 1, n - 1, h.length).getValues().map(r => r.map((v, i) => {
     if (i === 0 && v) return fmt_(v);
     return v === '' ? null : v;
@@ -512,12 +519,15 @@ function archiveTable_() {
   return { headers: h, rows: rows };
 }
 /** The browser builds the .xlsx from this. */
+function exportPayload_(students, archive, round) {
+  const tb = exportTableOf_(students), ex = {};
+  students.forEach(s => { const e = ex[s.exEmail] = ex[s.exEmail] || [s.examiner, s.exEmail, 0, 0, 0]; e[2]++; if (s.complete) e[3]++; if (s.finalized) e[4]++; });
+  return { headers: tb.headers, rows: tb.rows, examiners: Object.keys(ex).map(k => ex[k]), archive: archive, round: round,
+           stamp: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') };
+}
 function adminExportData(t) {
   adm_(t);
-  const tb = exportTable_(), ex = {};
-  allStudents_().forEach(s => { const e = ex[s.exEmail] = ex[s.exEmail] || [s.examiner, s.exEmail, 0, 0, 0]; e[2]++; if (s.complete) e[3]++; if (s.finalized) e[4]++; });
-  return { headers: tb.headers, rows: tb.rows, examiners: Object.keys(ex).map(k => ex[k]), archive: archiveTable_(),
-           stamp: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') };
+  return exportPayload_(allStudents_(), archiveTable_(), getSettings_().round);
 }
 /** Backup way: a fresh Google Sheet with the same table (open it, then File > Download > Microsoft Excel). */
 function adminExportSheet(t) {
@@ -710,4 +720,71 @@ function adminImport(t, text, removeMissing, dryRun) {
     res.done = true;
     return res;
   } finally { lock.releaseLock(); }
+}
+
+/* ===================== rounds (terms): archive one, start the next, open old ones any time ===================== */
+function roundsList_() {
+  const sh = sheet_('Rounds'), n = sh.getLastRow();
+  if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, ROUND_HEADERS.length).getValues().map(r => ({
+    at: fmt_(r[0]), name: String(r[1]), students: r[2], complete: r[3], finalized: r[4], archivedForms: r[5],
+    id: String(r[6]), url: String(r[7]), title: String(r[8]), dueDate: String(r[9])
+  })).reverse();
+}
+
+/** Copies the whole current round (students, grades, archived forms, audit log) into its own Google Sheet, registers it,
+ *  then empties the live list so a new round can start. dryRun=true only reports what would happen. */
+function adminArchiveRound(t, o, dryRun) {
+  adm_(t);
+  o = o || {};
+  const cur = getSettings_();
+  const name = norm_(o.name) || cur.round, newRound = norm_(o.newRound), newTitle = norm_(o.newTitle).slice(0, 120) || cur.title;
+  if (!name || name.length > 60) throw new Error('Enter the name of the round you are archiving (up to 60 characters).');
+  if (!newRound || newRound.length > 60) throw new Error('Enter the name of the NEW round (up to 60 characters).');
+  if (newRound.toLowerCase() === name.toLowerCase()) throw new Error('The new round needs a different name from the round being archived.');
+  if (roundsList_().some(r => r.name.toLowerCase() === name.toLowerCase())) throw new Error('A round called "' + name + '" is already archived. Use another name.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const students = allStudents_();
+    if (!students.length) throw new Error('Nothing to archive: the student list is empty.');
+    const arch = archiveTable_();
+    const res = { name: name, newRound: newRound, newTitle: newTitle, students: students.length, complete: students.filter(x => x.complete).length,
+                  finalized: students.filter(x => x.finalized).length, archivedForms: arch.rows.length, done: false };
+    if (dryRun) return res;
+
+    const src = db_();
+    const ss = SpreadsheetApp.create('Summer Training - ' + name);
+    ['Students', 'Archived forms', 'Audit'].forEach(n => { const c = src.getSheetByName(n).copyTo(ss); c.setName(n); });
+    const info = ss.insertSheet('Round info');
+    info.getRange(1, 1, 5, 2).setValues([['Round', name], ['Page title', cur.title], ['Due date', cur.dueDate || ''], ['Archived at', fmt_(new Date())], ['Students', students.length]]);
+    info.getRange(1, 1, 5, 1).setFontWeight('bold');
+    ss.deleteSheet(ss.getSheets()[0]);                                  // the empty default sheet
+    if (ss.getSheetByName('Students').getLastRow() !== src.getSheetByName('Students').getLastRow())
+      throw new Error('The copy could not be verified, so nothing was cleared. Try again.');
+
+    sheet_('Rounds').appendRow([new Date(), name, res.students, res.complete, res.finalized, res.archivedForms, ss.getId(), ss.getUrl(), cur.title, cur.dueDate || '']);
+    // empty the live round
+    const wipe = (sheet, cols) => { const n = sheet.getLastRow(); if (n > 1) sheet.getRange(2, 1, n - 1, cols).clearContent(); };
+    wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5);
+    const p = PropertiesService.getScriptProperties();
+    p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', open: true })));
+    p.deleteProperty('LAST_REMINDER');
+    try { ensureReminderTrigger_(false); } catch (e) {}
+    audit_('admin', 'ARCHIVE_ROUND', '', JSON.stringify({ archived: name, url: ss.getUrl(), students: res.students, newRound: newRound }));
+    res.done = true; res.url = ss.getUrl();
+    return res;
+  } finally { lock.releaseLock(); }
+}
+
+/** Read-only look at an archived round (same table as the Excel download). Only rounds in the registry can be opened. */
+function adminRoundData(t, id) {
+  adm_(t);
+  const r = roundsList_().filter(x => x.id === String(id))[0];
+  if (!r) throw new Error('Round not found.');
+  let ss;
+  try { ss = SpreadsheetApp.openById(r.id); } catch (e) { throw new Error('The archived Sheet of "' + r.name + '" could not be opened. Was it deleted from Drive?'); }
+  const out = exportPayload_(studentsOf_(ss.getSheetByName('Students')), archiveTableOf_(ss.getSheetByName('Archived forms')), r.name);
+  out.meta = r;
+  return out;
 }

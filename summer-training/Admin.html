@@ -43,13 +43,14 @@
       <button id="t_ov" class="on" onclick="tab('ov')">Overview</button>
       <button id="t_im" onclick="tab('im')">Import list</button>
       <button id="t_ad" onclick="tab('ad')">Add / edit student</button>
+      <button id="t_rd" onclick="tab('rd')">Rounds</button>
       <button id="t_se" onclick="tab('se')">Settings</button>
       <button class="out" onclick="logout()">Sign out</button>
     </div>
 
     <div id="p_ov">
       <div class="card">
-        <h2>Progress <span class="hint" id="links"></span></h2>
+        <h2>Progress &middot; round <span id="curRound"></span> <span class="hint" id="links"></span></h2>
         <div class="grid" id="stats"></div>
         <div style="margin-top:6px">
           <button id="bx" onclick="downloadXlsx()">Download all grades (Excel .xlsx)</button>
@@ -108,9 +109,38 @@
       <div id="admsg" class="msg"></div>
     </div>
 
+    <div id="p_rd" hidden>
+      <div class="card">
+        <h2>Archive this round and start a new one</h2>
+        <p class="hint">Copies everything of the current round (students, grades, signed forms, log) into its own Google Sheet in your Drive and keeps it in the list below, so you can open it any time. Then the live list is <b>emptied</b> and the new round starts: import its list on the Import tab. The due date is cleared, and the page title and round name are updated.</p>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+          <div><label class="f">Round being archived</label><input id="r_name" type="text" maxlength="60"></div>
+          <div><label class="f">Name of the NEW round</label><input id="r_new" type="text" maxlength="60" placeholder="for example Spring 26-27" oninput="suggestTitle()"></div>
+          <div style="grid-column:1/-1"><label class="f">Page title for the new round</label><input id="r_title" type="text" maxlength="120"></div>
+        </div>
+        <button id="rb1" class="sec" onclick="archiveCheck()">1. Check (nothing is changed)</button>
+        <div id="rpv" class="box" hidden></div>
+        <div class="chk" id="rokrow" hidden><input id="rok" type="checkbox"><span>I understand that the live student list will be emptied (the round stays in the archive below).</span></div>
+        <button id="rb2" onclick="archiveGo()" disabled>2. Archive and start the new round</button>
+        <div id="rmsgA" class="msg"></div>
+      </div>
+      <div class="card">
+        <h2>Archived rounds</h2>
+        <div class="tw" style="max-height:300px"><table><thead><tr><th>Round</th><th>Archived on</th><th>Students</th><th>Complete</th><th>Finalized</th><th>Signed forms moved</th><th></th></tr></thead><tbody id="rdRows"></tbody></table></div>
+        <div id="rdmsg" class="msg"></div>
+      </div>
+      <div class="card" id="rview" hidden>
+        <h2>Round <span id="rvName"></span> <span class="hint">(read-only copy; the Sheet is the original record)</span></h2>
+        <input id="rvq" type="text" placeholder="Search" oninput="renderRoundView()" style="margin-bottom:8px">
+        <div class="tw"><table><thead id="rvHead"></thead><tbody id="rvRows"></tbody></table></div>
+        <div class="hint" id="rvCnt" style="margin-top:6px"></div>
+      </div>
+    </div>
+
     <div id="p_se" class="card" hidden>
       <h2>Settings</h2>
       <label class="f">Page title</label><input id="s_title" type="text">
+      <label class="f">Current round name (for example Fall 26-27). Finished rounds are archived under their own name on the Rounds tab.</label><input id="s_round" type="text" maxlength="60">
       <label class="f">Footer text at the bottom of the sign-in, examiner and student pages (leave empty for none)</label><input id="s_foot" type="text" maxlength="200" placeholder="Developed by ...">
       <label class="f">Message shown to examiners at the top (optional)</label><textarea id="s_ann" style="font-family:inherit"></textarea>
       <p class="hint">Marks and grade follow the CVLE300 evaluation form: Mark 1 = (&sum;/45) x 50, Mark 2 = (&sum;/10) x 50, Total out of 100, grade S if the total is 50 or more, otherwise U. They are calculated automatically from the examiner's ratings.</p>
@@ -136,7 +166,7 @@ const $ = id => document.getElementById(id);
 let T = '', D = null, pvKey = '';
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function msg(id,m,ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
-function tab(n){ ['ov','im','ad','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); $('p_ar').hidden=n!=='ov'; }
+function tab(n){ ['ov','im','ad','rd','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); $('p_ar').hidden=n!=='ov'; }
 function guard(btn,id){ return e=>{ if(btn) btn.disabled=false; const m=(e&&e.message)||'Error'; msg(id,m); if(/Session expired/.test(m)){ T=''; $('app').hidden=true; $('login').hidden=false; } }; }
 
 function login(){
@@ -157,10 +187,12 @@ function render(){
   $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Finalized (signed)<br><b>'+fin+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div><div class="stat" style="grid-column:1/-1">Due date<br><b style="font-size:1rem">'+(D.dueText?esc(D.dueText):'not set')+'</b></div>';
   $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td>'+e.final+'</td><td><span class="bar"><i style="width:'+(e.count?e.final*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="6">No list imported yet. Use "Import list".</td></tr>';
   $('arRows').innerHTML=D.archived.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.examiner)+'</td><td>'+esc(x.total)+'</td><td>'+esc(x.grade)+'</td><td>'+esc(x.finalizedAt)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.movedTo)+'</td></tr>').join('')||'<tr><td colspan="9">None.</td></tr>';
+  $('rdRows').innerHTML=D.rounds.map(r=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.at)+'</td><td>'+esc(r.students)+'</td><td>'+esc(r.complete)+'</td><td>'+esc(r.finalized)+'</td><td>'+esc(r.archivedForms)+'</td><td style="white-space:nowrap"><button class="sec sm" data-id="'+esc(r.id)+'" onclick="viewRound(this)">View</button> <button class="sec sm" data-id="'+esc(r.id)+'" onclick="roundExcel(this)">Excel</button> <a href="'+esc(r.url)+'" target="_blank">Open Sheet</a></td></tr>').join('')||'<tr><td colspan="7">No archived rounds yet.</td></tr>';
+  if(!$('r_name').dataset.touched) $('r_name').value=D.round||'';
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_foot').value=s.footer||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -273,7 +305,7 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value});
 }
 function remindNow(){
   const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }
@@ -284,22 +316,77 @@ function remindNow(){
 }
 
 /* ---------- Excel download ---------- */
-function downloadXlsx(){
-  if(typeof XLSX==='undefined') return msg('xmsg','The Excel library could not load. Use "Open as Google Sheet" instead.');
-  const b=$('bx'); b.disabled=true; msg('xmsg','Preparing...',true);
-  google.script.run.withSuccessHandler(t=>{ b.disabled=false;
-      try{
+function xlsxName(t){ return 'Summer_training_'+String(t.round||'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'')+'_grades_'+t.stamp+'.xlsx'; }
+function writeXlsx(t){
         const ws=XLSX.utils.aoa_to_sheet([t.headers].concat(t.rows));
         ws['!cols']=t.headers.map((h,i)=>({wch:Math.min(45,Math.max(10,h.length,...t.rows.map(r=>String(r[i]==null?'':r[i]).length)))}));
         const ws2=XLSX.utils.aoa_to_sheet([['Examiner','Examiner Email','Students','Complete','Finalized (signed)']].concat(t.examiners));
         ws2['!cols']=[{wch:28},{wch:30},{wch:10},{wch:10},{wch:18}];
         const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Grades'); XLSX.utils.book_append_sheet(wb,ws2,'Examiners');
         if(t.archive&&t.archive.rows.length){ const ws3=XLSX.utils.aoa_to_sheet([t.archive.headers].concat(t.archive.rows)); ws3['!cols']=t.archive.headers.map((h,i)=>({wch:Math.min(45,Math.max(10,h.length))})); XLSX.utils.book_append_sheet(wb,ws3,'Archived signed forms'); }
-        XLSX.writeFile(wb,'Summer_training_grades_'+t.stamp+'.xlsx');
+        XLSX.writeFile(wb,xlsxName(t));
+}
+function downloadXlsx(){
+  if(typeof XLSX==='undefined') return msg('xmsg','The Excel library could not load. Use "Open as Google Sheet" instead.');
+  const b=$('bx'); b.disabled=true; msg('xmsg','Preparing...',true);
+  google.script.run.withSuccessHandler(t=>{ b.disabled=false;
+      try{
+        writeXlsx(t);
         msg('xmsg','Download started ('+t.rows.length+' students). If nothing downloads, use "Open as Google Sheet".',true);
       }catch(e){ msg('xmsg','Could not build the file. Use "Open as Google Sheet" instead.'); } })
     .withFailureHandler(guard(b,'xmsg')).adminExportData(T);
 }
+/* ---------- rounds ---------- */
+let ROUNDVIEW=null;
+$('r_name') && $('r_name').addEventListener('input',()=>{ $('r_name').dataset.touched='1'; archiveReset(); });
+['r_title'].forEach(i=>$(i).addEventListener('input',archiveReset));
+function suggestTitle(){
+  archiveReset();
+  const old=D.round||'', t=(D.settings&&D.settings.title)||'', nr=$('r_new').value.trim();
+  if(!$('r_title').dataset.edited) $('r_title').value = (old && t.indexOf(old)>=0 && nr) ? t.split(old).join(nr) : t;
+}
+$('r_title').addEventListener('input',()=>{ $('r_title').dataset.edited='1'; });
+function archiveReset(){ $('rb2').disabled=true; $('rpv').hidden=true; $('rokrow').hidden=true; $('rok').checked=false; }
+function archiveArgs(){ return {name:$('r_name').value, newRound:$('r_new').value, newTitle:$('r_title').value}; }
+function archiveCheck(){
+  const b=$('rb1'); b.disabled=true; msg('rmsgA','Checking...',true);
+  google.script.run.withSuccessHandler(r=>{ b.disabled=false; msg('rmsgA','');
+      const box=$('rpv'); box.hidden=false; box.className='box warnbox';
+      box.innerHTML='Round <b>'+esc(r.name)+'</b> will be saved as its own Sheet: <b>'+r.students+'</b> students, '+r.complete+' complete, '+r.finalized+' finalized (signed), '+r.archivedForms+' archived signed form(s).<br>'+
+        'Then the live list is emptied and the new round <b>'+esc(r.newRound)+'</b> starts with the page title <b>'+esc(r.newTitle)+'</b>. The due date is cleared and the daily reminder is switched off until you set a new due date.';
+      $('rokrow').hidden=false; $('rb2').disabled=false; })
+    .withFailureHandler(guard(b,'rmsgA')).adminArchiveRound(T,archiveArgs(),true);
+}
+function archiveGo(){
+  if(!$('rok').checked) return msg('rmsgA','Tick the box to confirm.');
+  const b=$('rb2'); b.disabled=true; msg('rmsgA','Archiving... this can take a few seconds.',true);
+  google.script.run.withSuccessHandler(r=>{
+      archiveReset(); ['r_new','r_title'].forEach(i=>{ $(i).value=''; delete $(i).dataset.edited; }); delete $('r_name').dataset.touched;
+      $('rmsgA').className='msg ok'; $('rmsgA').innerHTML='Done. Round <b>'+esc(r.name)+'</b> is archived (<a href="'+esc(r.url)+'" target="_blank">open its Sheet</a>). The new round <b>'+esc(r.newRound)+'</b> has started: import its student list on the Import tab and set the due date in Settings.';
+      load(); })
+    .withFailureHandler(e=>{ b.disabled=false; guard(b,'rmsgA')(e); }).adminArchiveRound(T,archiveArgs(),false);
+}
+function viewRound(btn){
+  btn.disabled=true; msg('rdmsg','Opening...',true);
+  google.script.run.withSuccessHandler(d=>{ btn.disabled=false; msg('rdmsg',''); ROUNDVIEW=d; $('rvName').textContent=d.round; $('rview').hidden=false; $('rvq').value=''; renderRoundView(); $('rview').scrollIntoView(); })
+    .withFailureHandler(guard(btn,'rdmsg')).adminRoundData(T,btn.dataset.id);
+}
+function renderRoundView(){
+  const d=ROUNDVIEW; if(!d) return; const q=$('rvq').value.toLowerCase();
+  $('rvHead').innerHTML='<tr>'+d.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr>';
+  const rows=d.rows.filter(r=>!q||r.join(' ').toLowerCase().indexOf(q)>=0);
+  $('rvRows').innerHTML=rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+d.headers.length+'">No students.</td></tr>';
+  $('rvCnt').textContent=rows.length+' of '+d.rows.length+' students shown';
+}
+function roundExcel(btn){
+  if(typeof XLSX==='undefined') return msg('rdmsg','The Excel library could not load. Use "Open Sheet" and File > Download instead.');
+  btn.disabled=true; msg('rdmsg','Preparing...',true);
+  google.script.run.withSuccessHandler(t=>{ btn.disabled=false;
+      try{ writeXlsx(t); msg('rdmsg','Download started ('+t.rows.length+' students, round '+t.round+').',true); }
+      catch(e){ msg('rdmsg','Could not build the file. Use "Open Sheet" and File > Download instead.'); } })
+    .withFailureHandler(guard(btn,'rdmsg')).adminRoundData(T,btn.dataset.id);
+}
+
 function exportSheet(){
   const b=$('bxs'); b.disabled=true; msg('xmsg','Creating the Google Sheet...',true);
   google.script.run.withSuccessHandler(r=>{ b.disabled=false;
