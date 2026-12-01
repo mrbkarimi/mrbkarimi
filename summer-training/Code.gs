@@ -7,8 +7,14 @@ const DEFAULTS = {
   title: 'Summer training grade list (Fall 26-27)',
   open: true,            // false = examiners can look but not save
   maxTotal: 100,         // Total (Mark 1 + Mark 2) may not exceed this
-  announcement: ''
+  announcement: '',
+  dueDate: '',           // 'yyyy-MM-ddTHH:mm' in the script time zone; empty = no due date
+  lockAfterDue: true,    // true = nobody can save after the due date
+  reminders: true        // daily e-mail to examiners who are not finished, from 2 days before the due date
 };
+const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
+const REQUIRED = [['mark1', 'Mark 1'], ['mark2', 'Mark 2'], ['grade', 'Grade'], ['sim', 'Similarity (%)'],
+                  ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
 const DB_NAME = 'Summer Training Database';
 const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
@@ -39,6 +45,30 @@ function getSettings_() {
   o.maxTotal = Number(o.maxTotal) > 0 ? Number(o.maxTotal) : 100;
   return o;
 }
+function validDue_(x) {   // real calendar check (the date parser alone may roll month 13 over to next year)
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(x || '');
+  if (!m) return false;
+  const n = m.slice(1).map(Number), d = new Date(Date.UTC(n[0], n[1] - 1, n[2], n[3], n[4]));
+  return d.getUTCFullYear() === n[0] && d.getUTCMonth() === n[1] - 1 && d.getUTCDate() === n[2] && n[3] < 24 && n[4] < 60;
+}
+function dueMs_(s) {
+  if (!s.dueDate || !validDue_(s.dueDate)) return null;
+  try {
+    const ms = Utilities.parseDate(s.dueDate, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm").getTime();
+    return isNaN(ms) ? null : ms;
+  } catch (e) { return null; }
+}
+function dueText_(ms) {
+  const tz = Session.getScriptTimeZone();
+  return ms === null ? '' : Utilities.formatDate(new Date(ms), tz, "EEEE, d MMMM yyyy 'at' HH:mm") + ' (' + tz + ')';
+}
+/** Can examiners save right now? */
+function windowState_(s) {
+  if (!s.open) return { open: false, reason: 'Grade entry is closed by the administrator.' };
+  const d = dueMs_(s);
+  if (s.lockAfterDue && d !== null && Date.now() > d) return { open: false, reason: 'The due date has passed, so grade entry is closed. Contact the administrator.' };
+  return { open: true, reason: '' };
+}
 let _ss = null;
 function db_() {
   if (_ss) return _ss;
@@ -65,6 +95,8 @@ function setup() {
   Logger.log('Database: ' + db_().getUrl());
   Logger.log('Admin password set: ' + !!PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD'));
   Logger.log('E-mails you can still send today: ' + MailApp.getRemainingDailyQuota());
+  try { const s = getSettings_(); ensureReminderTrigger_(s.reminders && !!s.dueDate); Logger.log('Daily reminder scheduled: ' + hasTrigger_()); }
+  catch (e) { Logger.log('Reminder trigger problem: ' + e.message); }
 }
 
 /* ===================== helpers ===================== */
@@ -148,11 +180,11 @@ function examinerLogout(t) { if (t) CacheService.getScriptCache().remove('ex|' +
 
 /* ===================== examiner: students ===================== */
 function getMyStudents(t) {
-  const email = ex_(t), s = getSettings_();
+  const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const mine = allStudents_().filter(x => x.exEmail === email);
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
-  return { name: mine[0].examiner, email: email, open: s.open, maxTotal: s.maxTotal, announcement: s.announcement,
-           title: s.title, students: mine.map(pub_) };
+  return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, maxTotal: s.maxTotal, announcement: s.announcement,
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), students: mine.map(pub_) };
 }
 
 function num_(v, label, min, max) {
@@ -169,13 +201,11 @@ function pick_(v, allowed, label) {
 }
 
 function saveStudent(t, noRaw, f) {
-  const email = ex_(t), s = getSettings_();
-  if (!s.open) throw new Error('Grade entry is closed by the administrator.');
+  const email = ex_(t), s = getSettings_(), w = windowState_(s);
+  if (!w.open) throw new Error(w.reason);
   const no = normNo_(noRaw);
   f = f || {};
   const m1 = num_(f.mark1, 'Mark 1', 0, s.maxTotal), m2 = num_(f.mark2, 'Mark 2', 0, s.maxTotal);
-  const total = (m1 !== '' && m2 !== '') ? Math.round((m1 + m2) * 100) / 100 : '';
-  if (total !== '' && total > s.maxTotal) throw new Error('Total (' + total + ') cannot be more than ' + s.maxTotal + '.');
   const grade = pick_(f.grade, ['', 'S', 'U'], 'Grade');
   const sim = num_(f.sim, 'Similarity', 0, 100);
   const yn = ['', 'YES', 'NO'];
@@ -183,6 +213,12 @@ function saveStudent(t, noRaw, f) {
         report = pick_(f.report, yn, 'Report'), logbook = pick_(f.logbook, yn, 'Logbook');
   const notes = norm_(f.notes);
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
+  // everything except Notes must be filled in, otherwise NOTHING is saved
+  const v = { mark1: m1, mark2: m2, grade: grade, sim: sim, appL: appL, accL: accL, report: report, logbook: logbook };
+  const missing = REQUIRED.filter(r => v[r[0]] === '').map(r => r[1]);
+  if (missing.length) throw new Error('Not saved. Please fill in: ' + missing.join(', ') + '.');
+  const total = Math.round((m1 + m2) * 100) / 100;
+  if (total > s.maxTotal) throw new Error('Not saved. Total (' + total + ') cannot be more than ' + s.maxTotal + '.');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -223,7 +259,8 @@ function adminOverview(t) {
     const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0 };
     e.count++; if (s.complete) e.done++;
   });
-  return { settings: getSettings_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(),
+  return { settings: getSettings_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
+           dueText: dueText_(dueMs_(getSettings_())),
            examiners: Object.keys(ex).map(k => ex[k]), students: st.map(s => { const o = Object.assign({}, s); delete o.row; return o; }) };
 }
 
@@ -231,10 +268,110 @@ function adminSaveSettings(t, o) {
   adm_(t);
   const mt = Number(o.maxTotal);
   if (!(mt >= 1 && mt <= 1000)) throw new Error('Max total must be between 1 and 1000.');
+  const due = norm_(o.dueDate);
+  if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open, maxTotal: mt,
-              announcement: norm_(o.announcement).slice(0, 1000) };
+              announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
-  return s;
+  let trigger = { ok: true, msg: '' };
+  try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
+  catch (e) { trigger = { ok: false, msg: String(e.message || e) }; }
+  return { settings: s, trigger: trigger, scheduled: hasTrigger_() };
+}
+
+/* ===================== due date reminders ===================== */
+function hasTrigger_() {
+  try { return ScriptApp.getProjectTriggers().some(x => x.getHandlerFunction() === 'dailyReminders'); } catch (e) { return false; }
+}
+function ensureReminderTrigger_(on) {
+  const ts = ScriptApp.getProjectTriggers().filter(x => x.getHandlerFunction() === 'dailyReminders');
+  if (on && !ts.length) ScriptApp.newTrigger('dailyReminders').timeBased().everyDays(1).atHour(REMINDER_HOUR).create();
+  if (!on) ts.forEach(x => ScriptApp.deleteTrigger(x));
+}
+function dayDiff_(dueMs, nowMs) {
+  const tz = Session.getScriptTimeZone();
+  const d = Utilities.formatDate(new Date(dueMs), tz, 'yyyy-MM-dd'), n = Utilities.formatDate(new Date(nowMs), tz, 'yyyy-MM-dd');
+  return Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(n + 'T00:00:00Z')) / 86400000);
+}
+
+/** Runs every day (trigger). Sends once per day on the 2 days before the due date and on the due date itself,
+ *  only to examiners who still have students whose grades are not finalized. */
+function dailyReminders() {
+  const s = getSettings_(), due = dueMs_(s);
+  if (!s.reminders || !s.open || due === null) return { sent: 0, why: 'reminders are off or no due date' };
+  const now = Date.now();
+  if (now > due) return { sent: 0, why: 'due date has passed' };
+  const diff = dayDiff_(due, now);
+  if (diff < 0 || diff > 2) return { sent: 0, why: 'more than 2 days before the due date' };
+  const today = Utilities.formatDate(new Date(now), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('LAST_REMINDER') === today) return { sent: 0, why: 'already sent today' };
+  p.setProperty('LAST_REMINDER', today);
+  return sendReminders_(s, due, 'auto');
+}
+
+function sendReminders_(s, due, who) {
+  const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
+  const dueTxt = due === null ? 'as soon as possible' : dueText_(due);
+  const tot = {}, by = {};
+  allStudents_().forEach(x => {
+    tot[x.exEmail] = (tot[x.exEmail] || 0) + 1;
+    if (!x.complete) (by[x.exEmail] = by[x.exEmail] || { name: x.examiner, list: [] }).list.push(x);
+  });
+  let sent = 0, failed = 0;
+  const names = [];
+  Object.keys(by).forEach(email => {
+    const e = by[email];
+    const body = 'Dear ' + (e.name || 'examiner') + ',\n\n' +
+      'This is a reminder to finalize the grades for ' + s.title + '. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
+      'Not finalized yet: ' + e.list.length + ' of your ' + tot[email] + ' students:\n' +
+      e.list.slice(0, 80).map(x => ' - ' + x.no + '  ' + x.first + ' ' + x.last).join('\n') + '\n\n' +
+      (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
+      'A student is saved only when all fields except Notes are filled in.\n';
+    try { MailApp.sendEmail(email, 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(e.name); }
+    catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + email + ': ' + (err.message || err)); }
+  });
+  audit_(who, 'REMINDER', '', JSON.stringify({ sent: sent, failed: failed, examinersPending: Object.keys(by).length }));
+  return { sent: sent, failed: failed, pending: Object.keys(by).length, examiners: names };
+}
+
+/** Admin button: send the reminder right now to every examiner who is not finished. */
+function adminSendReminders(t) {
+  adm_(t);
+  const s = getSettings_();
+  return sendReminders_(s, dueMs_(s), 'admin');
+}
+
+/* ===================== Excel export ===================== */
+function exportTable_() {
+  const headers = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail', 'Mark 1', 'Mark 2',
+    'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)', 'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by'];
+  const blank = v => (v === '' || v === undefined ? null : v);
+  const rows = allStudents_().map(s => [s.examiner, s.exEmail, /^\d+$/.test(s.no) ? Number(s.no) : s.no, s.first, s.last, s.email, s.email2,
+    blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL), blank(s.report), blank(s.logbook),
+    blank(s.notes), blank(s.updated), blank(s.updatedBy)]);
+  return { headers: headers, rows: rows };
+}
+/** The browser builds the .xlsx from this. */
+function adminExportData(t) {
+  adm_(t);
+  const tb = exportTable_(), ex = {};
+  allStudents_().forEach(s => { const e = ex[s.exEmail] = ex[s.exEmail] || [s.examiner, s.exEmail, 0, 0]; e[2]++; if (s.complete) e[3]++; });
+  return { headers: tb.headers, rows: tb.rows, examiners: Object.keys(ex).map(k => ex[k]),
+           stamp: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') };
+}
+/** Backup way: a fresh Google Sheet with the same table (open it, then File > Download > Microsoft Excel). */
+function adminExportSheet(t) {
+  adm_(t);
+  const tb = exportTable_();
+  const ss = SpreadsheetApp.create('Summer Training - grades export ' + fmt_(new Date()));
+  const sh = ss.getSheets()[0];
+  sh.setName('Grades');
+  sh.getRange(1, 1, 1, tb.headers.length).setValues([tb.headers]).setFontWeight('bold').setBackground('#e8eefc');
+  if (tb.rows.length) sh.getRange(2, 1, tb.rows.length, tb.headers.length).setValues(tb.rows.map(r => r.map(v => v === null ? '' : v)));
+  sh.setFrozenRows(1);
+  audit_('admin', 'EXPORT', '', ss.getUrl());
+  return { url: ss.getUrl() };
 }
 
 /** Parses the pasted/loaded list. Needs: examiner name, examiner e-mail, student number, first name, surname. */

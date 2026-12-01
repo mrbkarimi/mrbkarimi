@@ -38,6 +38,9 @@
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px}
   .grid label{font-size:.85rem;font-weight:600;color:#445} .grid label span{display:block;margin-bottom:3px}
   .grid .wide{grid-column:1/-1}
+  .req{color:var(--err);font-style:normal;margin-left:2px}
+  .miss{border-color:var(--err)!important;background:#fff5f5!important}
+  .cnt{font-weight:700}
   .sep{grid-column:1/-1;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut);margin-top:6px;letter-spacing:.04em}
   .saverow{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .saverow .st{font-size:.88rem;color:var(--mut)} .saverow .st.err{color:var(--err);font-weight:600}
 </style>
@@ -72,6 +75,7 @@
         <div><b id="exName"></b><br><span class="mut" id="exEmail"></span></div>
         <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
       </div>
+      <div class="notice" style="margin:12px 0 0"><b>All fields marked <span class="req">*</span> are required.</b> A student's grades are saved only when every required field is filled in; otherwise nothing is saved and you will see which fields are missing. Only Notes is optional.</div>
       <div class="mut" id="progTxt" style="margin-top:12px"></div>
       <div class="bar"><i id="progBar" style="width:0"></i></div>
       <div class="tools">
@@ -93,7 +97,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = { get:k=>{try{return localStorage.getItem(k)}catch(e){return null}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}, del:k=>{try{localStorage.removeItem(k)}catch(e){}} };
 const run = () => google.script.run;
-let T = '', EMAIL = '', D = null;
+let T = '', EMAIL = '', D = null, SKEW = 0;
 document.title = INFO.title; $('title').textContent = INFO.title;
 
 function show(id){ ['pLogin','pCode','pApp'].forEach(p => $(p).hidden = p !== id); }
@@ -139,7 +143,7 @@ function opts(list, val){ return list.map(o=>'<option value="'+esc(o[0])+'"'+(St
 const YN=[['','Select'],['YES','YES'],['NO','NO']];
 function card(s){
   const dis = D.open ? '' : ' disabled';
-  const yn=(f,l,v)=>'<label><span>'+l+'</span><select data-f="'+f+'"'+dis+'>'+opts(YN,v)+'</select></label>';
+  const yn=(f,l,v)=>'<label><span>'+l+' <i class="req">*</i></span><select data-f="'+f+'"'+dis+'>'+opts(YN,v)+'</select></label>';
   return '<details class="stu" data-no="'+esc(s.no)+'" data-q="'+esc((s.no+' '+s.first+' '+s.last).toLowerCase())+'">'+
    '<summary><span class="no">'+esc(s.no)+'</span><span class="nm">'+esc(s.first+' '+s.last)+'</span><span class="sm"></span><span class="chip"></span></summary>'+
    '<div class="body"><div class="info">'+
@@ -147,25 +151,35 @@ function card(s){
      '<div><b>E-mail</b>'+esc(s.email||'-')+'</div><div><b>Second e-mail</b>'+esc(s.email2||'-')+'</div></div>'+
    '<div class="grid">'+
      '<div class="sep">Evaluation form</div>'+
-     '<label><span>Mark 1</span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark1" value="'+esc(s.mark1)+'"'+dis+'></label>'+
-     '<label><span>Mark 2</span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark2" value="'+esc(s.mark2)+'"'+dis+'></label>'+
+     '<label><span>Mark 1 <i class="req">*</i></span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark1" value="'+esc(s.mark1)+'"'+dis+'></label>'+
+     '<label><span>Mark 2 <i class="req">*</i></span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark2" value="'+esc(s.mark2)+'"'+dis+'></label>'+
      '<label><span>Total = Mark 1 + Mark 2</span><input type="text" data-total readonly tabindex="-1"></label>'+
-     '<label><span>Grade</span><select data-f="grade"'+dis+'>'+opts([['','Select'],['S','S (Satisfactory)'],['U','U (Unsatisfactory)']],s.grade)+'</select></label>'+
-     '<label><span>Similarity (%)</span><input type="number" step="0.01" min="0" max="100" data-f="sim" value="'+esc(s.sim)+'"'+dis+'></label>'+
+     '<label><span>Grade <i class="req">*</i></span><select data-f="grade"'+dis+'>'+opts([['','Select'],['S','S (Satisfactory)'],['U','U (Unsatisfactory)']],s.grade)+'</select></label>'+
+     '<label><span>Similarity (%) <i class="req">*</i></span><input type="number" step="0.01" min="0" max="100" data-f="sim" value="'+esc(s.sim)+'"'+dis+'></label>'+
      '<div class="sep">Submitted documents</div>'+
      yn('appL','Application L.',s.appL)+yn('accL','Acceptance L.',s.accL)+yn('report','Report',s.report)+yn('logbook','Logbook',s.logbook)+
-     '<label class="wide"><span>Notes</span><textarea data-f="notes" maxlength="1000"'+dis+'>'+esc(s.notes)+'</textarea></label>'+
+     '<label class="wide"><span>Notes (optional)</span><textarea data-f="notes" maxlength="1000"'+dis+'>'+esc(s.notes)+'</textarea></label>'+
    '</div>'+
    '<div class="saverow" style="margin-top:6px"><button class="save"'+dis+'>Save</button><span class="st"></span></div></div></details>';
 }
+function tick(){
+  const c=$('cnt'); if(!c||!D||!D.dueMs) return;
+  const left=D.dueMs-(Date.now()+SKEW);
+  if(left<=0){ c.textContent='The due date has passed.'; return; }
+  const m=Math.floor(left/60000), d=Math.floor(m/1440), h=Math.floor(m%1440/60);
+  c.textContent='Time left: '+(d?d+' day'+(d>1?'s ':' '):'')+h+' h '+(m%60)+' min';
+}
+setInterval(tick,30000);
 function render(){
+  SKEW=D.serverNow-Date.now();
   $('exName').textContent=D.name; $('exEmail').textContent=D.email;
   let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
-  if(!D.open) a+='<div class="notice closed"><b>Grade entry is closed.</b> You can view the list but not save changes.</div>';
+  if(D.dueText) a+='<div class="notice'+(D.open?'':' closed')+'"><b>Due date:</b> '+esc(D.dueText)+'<br><span class="cnt" id="cnt"></span></div>';
+  if(!D.open) a+='<div class="notice closed"><b>'+esc(D.reason||'Grade entry is closed.')+'</b> You can view the list but not save changes.</div>';
   $('ann').innerHTML=a;
   $('list').innerHTML=D.students.map(card).join('');
   D.students.forEach(s=>paint(document.querySelector('details[data-no="'+CSS.escape(s.no)+'"]'), s, ''));
-  summary(); applyFilter();
+  summary(); applyFilter(); tick();
 }
 function el(no){ return document.querySelector('details[data-no="'+CSS.escape(no)+'"]'); }
 function paint(c, s, st){   // refresh a card from server data
@@ -208,8 +222,17 @@ function markDirty(c){
   const chip=c.querySelector('.chip'); chip.textContent='Unsaved'; chip.className='chip unsaved';
   summary();
 }
+const REQ=[['mark1','Mark 1'],['mark2','Mark 2'],['grade','Grade'],['sim','Similarity (%)'],['appL','Application L.'],['accL','Acceptance L.'],['report','Report'],['logbook','Logbook']];
+function flag(c,keys){ c.querySelectorAll('[data-f]').forEach(i=>i.classList.toggle('miss',keys.indexOf(i.dataset.f)>=0)); }
 function saveCard(c, done){
   const err=localError(c), st=c.querySelector('.saverow .st'), btn=c.querySelector('.save');
+  const v=vals(c), gaps=REQ.filter(r=>v[r[0]]==='');
+  if(gaps.length){
+    flag(c,gaps.map(r=>r[0])); st.className='st err';
+    st.textContent='NOT SAVED. Please fill in: '+gaps.map(r=>r[1]).join(', ')+'.';
+    c.open=true; if(done) done(false); return;
+  }
+  flag(c,[]);
   if(err){ st.className='st err'; st.textContent=err; c.open=true; if(done) done(false); return; }
   btn.disabled=true; st.className='st'; st.textContent='Saving...';
   run().withSuccessHandler(s=>{ btn.disabled=!D.open; const i=D.students.findIndex(x=>x.no===s.no); D.students[i]=s; paint(c,s,'Saved '+new Date().toLocaleTimeString()); summary(); applyFilter(); if(done) done(true); })
@@ -218,11 +241,14 @@ function saveCard(c, done){
     .saveStudent(T, c.dataset.no, vals(c));
 }
 function saveAll(){
-  const list=[...document.querySelectorAll('details.stu[data-dirty="1"]')]; $('bAll').disabled=true;
-  (function next(i){ if(i>=list.length){ summary(); return; } saveCard(list[i], ok=>next(i+1)); })(0);
+  const list=[...document.querySelectorAll('details.stu[data-dirty="1"]')]; $('bAll').disabled=true; let ok=0, bad=0;
+  (function next(i){
+    if(i>=list.length){ summary(); $('allSt').textContent=ok+' saved'+(bad?', '+bad+' NOT saved (incomplete - see the red messages)':'.'); return; }
+    saveCard(list[i], good=>{ if(good) ok++; else bad++; next(i+1); });
+  })(0);
 }
-$('list').addEventListener('input', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f) markDirty(c); });
-$('list').addEventListener('change', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f && c.dataset.dirty!=='1') markDirty(c); });
+$('list').addEventListener('input', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f){ e.target.classList.remove('miss'); markDirty(c); } });
+$('list').addEventListener('change', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f){ e.target.classList.remove('miss'); if(c.dataset.dirty!=='1') markDirty(c); } });
 $('list').addEventListener('click', e=>{ if(e.target.classList.contains('save')){ e.preventDefault(); saveCard(e.target.closest('details.stu')); } });
 window.addEventListener('beforeunload', e=>{ if(D && unsavedCount()){ e.preventDefault(); e.returnValue=''; } });
 

@@ -11,7 +11,7 @@
   .card{background:var(--card);border-radius:14px;padding:20px;box-shadow:0 2px 12px rgba(20,30,60,.08);margin-bottom:14px}
   h1{font-size:1.3rem;margin:0 0 10px} h2{font-size:1.05rem;margin:0 0 10px}
   label.f{display:block;font-weight:600;margin:12px 0 4px}
-  input[type=text],input[type=password],input[type=number],input[type=file],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  input[type=text],input[type=password],input[type=number],input[type=file],input[type=datetime-local],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
   textarea{min-height:90px;font-family:monospace;font-size:13px}
   button{padding:9px 16px;border:0;border-radius:8px;background:var(--pri);color:#fff;font:600 .95rem inherit;cursor:pointer;margin-top:10px}
   button.sec{background:#e9edf8;color:var(--ink)} button.danger{background:var(--err)} button:disabled{opacity:.5;cursor:not-allowed}
@@ -50,6 +50,11 @@
       <div class="card">
         <h2>Progress <span class="hint" id="links"></span></h2>
         <div class="grid" id="stats"></div>
+        <div style="margin-top:6px">
+          <button id="bx" onclick="downloadXlsx()">Download all grades (Excel .xlsx)</button>
+          <button id="bxs" class="sec" onclick="exportSheet()">Open as Google Sheet (backup way)</button>
+          <div id="xmsg" class="msg"></div>
+        </div>
         <div class="tw" style="margin-top:12px;max-height:260px"><table><thead><tr><th>Examiner</th><th>E-mail</th><th>Students</th><th>Complete</th><th>Progress</th></tr></thead><tbody id="exRows"></tbody></table></div>
       </div>
       <div class="card">
@@ -84,9 +89,18 @@
       <label class="f">Page title</label><input id="s_title" type="text">
       <label class="f">Message shown to examiners at the top (optional)</label><textarea id="s_ann" style="font-family:inherit"></textarea>
       <label class="f">Maximum for Total (Mark 1 + Mark 2)</label><input id="s_max" type="number" min="1" max="1000">
-      <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades: examiners can look but not save)</span></div>
+      <label class="f">Due date and time (<span id="tz"></span> time) &mdash; leave empty for no due date</label>
+      <input id="s_due" type="datetime-local">
+      <div class="chk"><input id="s_lock" type="checkbox"><span>Nobody can save after the due date (examiners can still look)</span></div>
+      <div class="chk"><input id="s_rem" type="checkbox"><span>Send a reminder e-mail once a day, from 2 days before the due date until the due date, to every examiner who is not finished (around 09:00)</span></div>
+      <div class="hint" id="remInfo"></div>
+      <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
       <div id="smsg" class="msg"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+      <p class="hint">Send the reminder right now (also useful to test that e-mails arrive). Only examiners with students whose grades are not finalized receive it.</p>
+      <button id="br" class="sec" onclick="remindNow()">Send reminder now</button>
+      <div id="rmsg" class="msg"></div>
     </div>
   </div>
 </div>
@@ -114,10 +128,12 @@ function load(){ google.script.run.withSuccessHandler(d=>{ D=d; render(); }).wit
 function render(){
   const s=D.settings, done=D.students.filter(x=>x.complete).length;
   $('links').innerHTML='&middot; <a href="'+esc(D.sheetUrl)+'" target="_blank">Open database Sheet (File &gt; Download for Excel)</a>';
-  $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div>';
+  $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div><div class="stat" style="grid-column:1/-1">Due date<br><b style="font-size:1rem">'+(D.dueText?esc(D.dueText):'not set')+'</b></div>';
   $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td><span class="bar"><i style="width:'+(e.count?e.done*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="5">No list imported yet. Use "Import list".</td></tr>';
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_max').value=s.maxTotal; $('s_open').checked=s.open;
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders;
+  $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
 function renderStudents(){
@@ -169,8 +185,43 @@ function doImport(){
 /* ---------- settings ---------- */
 function saveSettings(){
   $('bs').disabled=true;
-  google.script.run.withSuccessHandler(()=>{ $('bs').disabled=false; msg('smsg','Saved.',true); load(); }).withFailureHandler(guard($('bs'),'smsg'))
-    .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,maxTotal:$('s_max').value,open:$('s_open').checked});
+  google.script.run.withSuccessHandler(r=>{ $('bs').disabled=false;
+      let m='Saved.'; let ok=true;
+      if(r.settings.reminders&&r.settings.dueDate){ if(r.trigger.ok) m+=' Daily reminders are scheduled.'; else { ok=false; m+=' WARNING: the daily reminder could not be scheduled ('+r.trigger.msg+'). Run "setup" once in the Apps Script editor, approve the permissions, then save again.'; } }
+      msg('smsg',m,ok); load(); })
+    .withFailureHandler(guard($('bs'),'smsg'))
+    .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,maxTotal:$('s_max').value,open:$('s_open').checked,
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked});
+}
+function remindNow(){
+  const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }
+  b.dataset.sure=''; b.textContent='Send reminder now'; b.disabled=true; msg('rmsg','Sending...',true);
+  google.script.run.withSuccessHandler(r=>{ b.disabled=false;
+      msg('rmsg', r.pending?('Sent '+r.sent+' e-mail(s)'+(r.failed?', '+r.failed+' FAILED (see the Audit tab in the Sheet)':'')+'. Examiners not finished: '+r.pending+'.'):'Nobody needs a reminder: all examiners have finished.', !r.failed); })
+    .withFailureHandler(guard(b,'rmsg')).adminSendReminders(T);
+}
+
+/* ---------- Excel download ---------- */
+function downloadXlsx(){
+  if(typeof XLSX==='undefined') return msg('xmsg','The Excel library could not load. Use "Open as Google Sheet" instead.');
+  const b=$('bx'); b.disabled=true; msg('xmsg','Preparing...',true);
+  google.script.run.withSuccessHandler(t=>{ b.disabled=false;
+      try{
+        const ws=XLSX.utils.aoa_to_sheet([t.headers].concat(t.rows));
+        ws['!cols']=t.headers.map((h,i)=>({wch:Math.min(45,Math.max(10,h.length,...t.rows.map(r=>String(r[i]==null?'':r[i]).length)))}));
+        const ws2=XLSX.utils.aoa_to_sheet([['Examiner','Examiner Email','Students','Complete']].concat(t.examiners));
+        ws2['!cols']=[{wch:28},{wch:30},{wch:10},{wch:10}];
+        const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Grades'); XLSX.utils.book_append_sheet(wb,ws2,'Examiners');
+        XLSX.writeFile(wb,'Summer_training_grades_'+t.stamp+'.xlsx');
+        msg('xmsg','Download started ('+t.rows.length+' students). If nothing downloads, use "Open as Google Sheet".',true);
+      }catch(e){ msg('xmsg','Could not build the file. Use "Open as Google Sheet" instead.'); } })
+    .withFailureHandler(guard(b,'xmsg')).adminExportData(T);
+}
+function exportSheet(){
+  const b=$('bxs'); b.disabled=true; msg('xmsg','Creating the Google Sheet...',true);
+  google.script.run.withSuccessHandler(r=>{ b.disabled=false;
+      $('xmsg').className='msg ok'; $('xmsg').innerHTML='Created: <a href="'+esc(r.url)+'" target="_blank">open it</a>, then File &gt; Download &gt; Microsoft Excel (.xlsx).'; })
+    .withFailureHandler(guard(b,'xmsg')).adminExportSheet(T);
 }
 </script>
 </body>
