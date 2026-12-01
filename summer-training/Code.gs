@@ -6,25 +6,39 @@
 const DEFAULTS = {
   title: 'Summer training grade list (Fall 26-27)',
   open: true,            // false = examiners can look but not save
-  maxTotal: 100,         // Total (Mark 1 + Mark 2) may not exceed this
   announcement: '',
   dueDate: '',           // 'yyyy-MM-ddTHH:mm' in the script time zone; empty = no due date
   lockAfterDue: true,    // true = nobody can save after the due date
   reminders: true        // daily e-mail to examiners who are not finished, from 2 days before the due date
 };
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
-const REQUIRED = [['mark1', 'Mark 1'], ['mark2', 'Mark 2'], ['grade', 'Grade'], ['sim', 'Similarity (%)'],
-                  ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
+const REQUIRED = [['sim', 'Similarity (%)'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
+// The 11 rows of the evaluation form, each rated 1 (Low) .. 5 (High).  g=1: report based (Mark 1), g=2: presentation/format (Mark 2)
+const RATINGS = [
+  { k: 'ra',  g: 1, label: '(a)',    header: '(a) Onsite activities',            text: 'Experience in at least 5 onsite construction activities related to Civil Engineering.' },
+  { k: 'rb',  g: 1, label: '(b)',    header: '(b) Knowledge/skills applied',     text: 'Explanation of what knowledge and skills learned in school were applied.' },
+  { k: 'rc',  g: 1, label: '(c)',    header: '(c) Problems and solutions',       text: 'Explanation of Civil Engr./Constructions problems encountered and solutions provided.' },
+  { k: 'rd',  g: 1, label: '(d)',    header: '(d) Professional/ethical issues',  text: 'Explanation of professional issues and work-related ethical issues encountered' },
+  { k: 'rd2', g: 1, label: '(d) how the issue was handled', header: '(d) How the issue was handled', text: 'How the issue was handled or managed by the company or institution.' },
+  { k: 're',  g: 1, label: '(e)',    header: '(e) Teamwork',                     text: 'Explanation of teamwork(s)/shared task that were involved including the role/function.' },
+  { k: 'rf',  g: 1, label: '(f)',    header: '(f) Self-learning',                text: 'Explanation of self-learning that was done. Source/Field/Application' },
+  { k: 'rg',  g: 1, label: '(g)',    header: '(g) New tools/technologies',       text: 'Explanation of new tools or technologies that was encountered.' },
+  { k: 'rh',  g: 1, label: '(h)',    header: '(h) Economic/environmental impact', text: 'Explanation of what was learned about the economic/environmental impact of the engineering solutions' },
+  { k: 'ri',  g: 2, label: '(i)',    header: '(i) Oral presentation',            text: 'Quality of the oral presentation, quality of technical information presented and answers to questions.' },
+  { k: 'rj',  g: 2, label: '(j)',    header: '(j) Report format',                text: 'Ease of understanding, quality of technical information presented and report format (figures, photos, drawings, etc.)' }
+];
+const MAX1 = 45, MAX2 = 10;   // 9 items x 5 and 2 items x 5
 const DB_NAME = 'Summer Training Database';
 const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
 const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, EMAIL2: 7,
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
-            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19 };
-const NCOLS = 19;
+            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20 };   // R1..R1+10 = the 11 ratings
+const NCOLS = 30;
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
-  'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By'];
+  'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
+  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)'];
 
 /* ===================== web entry ===================== */
 function doGet(e) {
@@ -32,7 +46,7 @@ function doGet(e) {
   const s = getSettings_();
   const t = HtmlService.createTemplateFromFile(admin ? 'Admin' : 'Index');
   t.info = JSON.stringify({ title: s.title, open: s.open, announcement: s.announcement,
-                            maxTotal: s.maxTotal, otpMinutes: OTP_MINUTES }).replace(/</g, '\\u003c');
+                            otpMinutes: OTP_MINUTES }).replace(/</g, '\\u003c');
   return t.evaluate().setTitle(admin ? 'Admin - ' + s.title : s.title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -41,9 +55,7 @@ function doGet(e) {
 function getSettings_() {
   let s = {};
   try { s = JSON.parse(PropertiesService.getScriptProperties().getProperty('SETTINGS') || '{}'); } catch (e) {}
-  const o = Object.assign({}, DEFAULTS, s);
-  o.maxTotal = Number(o.maxTotal) > 0 ? Number(o.maxTotal) : 100;
-  return o;
+  return Object.assign({}, DEFAULTS, s);
 }
 function validDue_(x) {   // real calendar check (the date parser alone may roll month 13 over to next year)
   const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(x || '');
@@ -76,7 +88,7 @@ function db_() {
   let ss, id = p.getProperty('DB_ID');
   if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) {} }
   if (!ss) { ss = SpreadsheetApp.create(DB_NAME); p.setProperty('DB_ID', ss.getId()); ss.getSheets()[0].setName('Students'); }
-  initSheet_(ss, 'Students', STUDENT_HEADERS);
+  ensureColumns_(initSheet_(ss, 'Students', STUDENT_HEADERS));
   initSheet_(ss, 'Audit', ['Time', 'Who', 'Action', 'Student', 'Details']);
   return (_ss = ss);
 }
@@ -87,6 +99,15 @@ function initSheet_(ss, name, headers) {
   sh.setFrozenRows(1);
   sh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#e8eefc');
   if (name === 'Students') sh.getRange('A:G').setNumberFormat('@');   // numbers/e-mails stay text
+  return sh;
+}
+/** Sheets made by an older version get the new columns (the 11 ratings) added at the end. */
+function ensureColumns_(sh) {
+  if (sh.getMaxColumns() < NCOLS) sh.insertColumnsAfter(sh.getMaxColumns(), NCOLS - sh.getMaxColumns());
+  const have = sh.getRange(1, 1, 1, NCOLS).getValues()[0];
+  let changed = false;
+  for (let i = 0; i < NCOLS; i++) if (!have[i]) { have[i] = STUDENT_HEADERS[i]; changed = true; }
+  if (changed) sh.getRange(1, 1, 1, NCOLS).setValues([have]).setFontWeight('bold').setBackground('#e8eefc');
   return sh;
 }
 function sheet_(n) { return db_().getSheetByName(n); }
@@ -116,7 +137,9 @@ function rowToStudent_(r, row) {
     email: norm_(r[5]), email2: norm_(r[6]), mark1: r[7], mark2: r[8], total: r[9], grade: norm_(r[10]), sim: r[11],
     appL: norm_(r[12]), accL: norm_(r[13]), report: norm_(r[14]), logbook: norm_(r[15]), notes: norm_(r[16]),
     updated: r[17] ? fmt_(r[17]) : '', updatedBy: norm_(r[18]) };
-  s.complete = s.mark1 !== '' && s.mark2 !== '' && !!s.grade && s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook;
+  RATINGS.forEach((x, i) => { s[x.k] = r[19 + i] === undefined ? '' : r[19 + i]; });
+  s.complete = RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
+               s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook;
   return s;
 }
 function allStudents_() {
@@ -183,8 +206,9 @@ function getMyStudents(t) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const mine = allStudents_().filter(x => x.exEmail === email);
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
-  return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, maxTotal: s.maxTotal, announcement: s.announcement,
-           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), students: mine.map(pub_) };
+  return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), students: mine.map(pub_),
+           items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })) };
 }
 
 function num_(v, label, min, max) {
@@ -200,13 +224,30 @@ function pick_(v, allowed, label) {
   return x;
 }
 
+/** Same rules as the paper form: Mark1 = (sum of 9 items / 45) x 50, Mark2 = (sum of 2 items / 10) x 50,
+ *  grade S if Mark1 + Mark2 >= 50 (50% or more), otherwise U.  Whole-number maths avoids rounding surprises. */
+function computeMarks_(rt) {
+  let s1 = 0, s2 = 0;
+  RATINGS.forEach(x => { if (x.g === 1) s1 += rt[x.k]; else s2 += rt[x.k]; });
+  const h1 = Math.round(s1 * 5000 / MAX1), h2 = Math.round(s2 * 5000 / MAX2);   // hundredths of a mark
+  return { s1: s1, s2: s2, mark1: h1 / 100, mark2: h2 / 100, total: (h1 + h2) / 100,
+           grade: (2 * s1 + 9 * s2 >= 90) ? 'S' : 'U' };   // s1/45 + s2/10 >= 1
+}
+
 function saveStudent(t, noRaw, f) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
   if (!w.open) throw new Error(w.reason);
   const no = normNo_(noRaw);
   f = f || {};
-  const m1 = num_(f.mark1, 'Mark 1', 0, s.maxTotal), m2 = num_(f.mark2, 'Mark 2', 0, s.maxTotal);
-  const grade = pick_(f.grade, ['', 'S', 'U'], 'Grade');
+  // the 11 ratings of the evaluation form: each a whole number from 1 to 5
+  const rt = {}, gaps = [];
+  RATINGS.forEach(x => {
+    const raw = norm_(f[x.k]);
+    if (raw === '') return gaps.push(x.label);
+    const n = Number(raw);
+    if (!(n === 1 || n === 2 || n === 3 || n === 4 || n === 5)) throw new Error('Item ' + x.label + ' must be rated 1, 2, 3, 4 or 5.');
+    rt[x.k] = n;
+  });
   const sim = num_(f.sim, 'Similarity', 0, 100);
   const yn = ['', 'YES', 'NO'];
   const appL = pick_(f.appL, yn, 'Application L.'), accL = pick_(f.accL, yn, 'Acceptance L.'),
@@ -214,11 +255,11 @@ function saveStudent(t, noRaw, f) {
   const notes = norm_(f.notes);
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
   // everything except Notes must be filled in, otherwise NOTHING is saved
-  const v = { mark1: m1, mark2: m2, grade: grade, sim: sim, appL: appL, accL: accL, report: report, logbook: logbook };
-  const missing = REQUIRED.filter(r => v[r[0]] === '').map(r => r[1]);
-  if (missing.length) throw new Error('Not saved. Please fill in: ' + missing.join(', ') + '.');
-  const total = Math.round((m1 + m2) * 100) / 100;
-  if (total > s.maxTotal) throw new Error('Not saved. Total (' + total + ') cannot be more than ' + s.maxTotal + '.');
+  const v = { sim: sim, appL: appL, accL: accL, report: report, logbook: logbook };
+  const missing = (gaps.length ? ['evaluation form item' + (gaps.length > 1 ? 's ' : ' ') + gaps.join(', ')] : [])
+    .concat(REQUIRED.filter(r => v[r[0]] === '').map(r => r[1]));
+  if (missing.length) throw new Error('Not saved. Please fill in: ' + missing.join('; ') + '.');
+  const c = computeMarks_(rt);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -230,9 +271,10 @@ function saveStudent(t, noRaw, f) {
       if (normNo_(keys[i][2]) === no && normEmail_(keys[i][1]) === email) { row = i + 2; break; }   // only YOUR students
     }
     if (!row) throw new Error('Student not found in your list.');
-    sh.getRange(row, C.MARK1, 1, 10).setValues([[m1, m2, total, grade, sim, appL, accL, report, logbook, safe_(notes)]]);
+    sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
-    audit_(email, 'SAVE', no, JSON.stringify({ m1: m1, m2: m2, total: total, grade: grade, sim: sim, appL: appL, accL: accL, report: report, logbook: logbook }));
+    sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => rt[x.k])]);
+    audit_(email, 'SAVE', no, JSON.stringify({ ratings: RATINGS.map(x => rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim }));
     return pub_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row));
   } finally { lock.releaseLock(); }
 }
@@ -266,11 +308,9 @@ function adminOverview(t) {
 
 function adminSaveSettings(t, o) {
   adm_(t);
-  const mt = Number(o.maxTotal);
-  if (!(mt >= 1 && mt <= 1000)) throw new Error('Max total must be between 1 and 1000.');
   const due = norm_(o.dueDate);
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
-  const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open, maxTotal: mt,
+  const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
@@ -344,12 +384,15 @@ function adminSendReminders(t) {
 
 /* ===================== Excel export ===================== */
 function exportTable_() {
-  const headers = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail', 'Mark 1', 'Mark 2',
-    'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)', 'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by'];
+  const headers = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail']
+    .concat(RATINGS.map(x => x.header))
+    .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
+             'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by']);
   const blank = v => (v === '' || v === undefined ? null : v);
-  const rows = allStudents_().map(s => [s.examiner, s.exEmail, /^\d+$/.test(s.no) ? Number(s.no) : s.no, s.first, s.last, s.email, s.email2,
-    blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL), blank(s.report), blank(s.logbook),
-    blank(s.notes), blank(s.updated), blank(s.updatedBy)]);
+  const rows = allStudents_().map(s => [s.examiner, s.exEmail, /^\d+$/.test(s.no) ? Number(s.no) : s.no, s.first, s.last, s.email, s.email2]
+    .concat(RATINGS.map(x => blank(s[x.k])))
+    .concat([blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL),
+             blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy)]));
   return { headers: headers, rows: rows };
 }
 /** The browser builds the .xlsx from this. */

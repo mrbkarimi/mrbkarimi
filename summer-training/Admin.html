@@ -88,7 +88,7 @@
       <h2>Settings</h2>
       <label class="f">Page title</label><input id="s_title" type="text">
       <label class="f">Message shown to examiners at the top (optional)</label><textarea id="s_ann" style="font-family:inherit"></textarea>
-      <label class="f">Maximum for Total (Mark 1 + Mark 2)</label><input id="s_max" type="number" min="1" max="1000">
+      <p class="hint">Marks and grade follow the CVLE300 evaluation form: Mark 1 = (&sum;/45) x 50, Mark 2 = (&sum;/10) x 50, Total out of 100, grade S if the total is 50 or more, otherwise U. They are calculated automatically from the examiner's ratings.</p>
       <label class="f">Due date and time (<span id="tz"></span> time) &mdash; leave empty for no due date</label>
       <input id="s_due" type="datetime-local">
       <div class="chk"><input id="s_lock" type="checkbox"><span>Nobody can save after the due date (examiners can still look)</span></div>
@@ -131,7 +131,7 @@ function render(){
   $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div><div class="stat" style="grid-column:1/-1">Due date<br><b style="font-size:1rem">'+(D.dueText?esc(D.dueText):'not set')+'</b></div>';
   $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td><span class="bar"><i style="width:'+(e.count?e.done*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="5">No list imported yet. Use "Import list".</td></tr>';
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
-  $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_max').value=s.maxTotal; $('s_open').checked=s.open;
+  $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
   $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders;
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
@@ -190,7 +190,7 @@ function saveSettings(){
       if(r.settings.reminders&&r.settings.dueDate){ if(r.trigger.ok) m+=' Daily reminders are scheduled.'; else { ok=false; m+=' WARNING: the daily reminder could not be scheduled ('+r.trigger.msg+'). Run "setup" once in the Apps Script editor, approve the permissions, then save again.'; } }
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
-    .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,maxTotal:$('s_max').value,open:$('s_open').checked,
+    .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
       dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked});
 }
 function remindNow(){
