@@ -89,11 +89,11 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="head"><h1 id="title"></h1><small>Examiner access</small></div>
+  <div class="head"><h1 id="title"></h1><small>Examiners and students: sign in with your e-mail</small></div>
 
   <div class="card" id="pLogin">
     <h2 style="margin:0 0 6px;font-size:1.1rem">Sign in</h2>
-    <p class="mut" style="margin:0">Enter your examiner e-mail address. If it is on the list, a one-time code is sent to it.</p>
+    <p class="mut" style="margin:0"><b>Examiners:</b> enter the e-mail address that is in the examiner list. <b>Students:</b> enter your university e-mail or your second e-mail from the student list. If it is on the list, a one-time code is sent to it.</p>
     <label class="f" for="em">E-mail</label>
     <input id="em" type="email" autocomplete="email" onkeydown="if(event.key==='Enter')sendCode()">
     <button id="bSend" onclick="sendCode()">Send me a code</button>
@@ -108,6 +108,17 @@
     <button id="bVer" onclick="verify()">Sign in</button>
     <button class="sec" onclick="backToEmail()">Use another e-mail</button>
     <div id="m2" class="msg"></div>
+  </div>
+
+  <div id="pStu" hidden>
+    <div class="card">
+      <div class="top">
+        <div><b>Student view</b><br><span class="mut">Read-only</span></div>
+        <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
+      </div>
+      <div id="stuList" style="margin-top:12px"></div>
+      <div class="mut" style="margin-top:12px">This page only shows who your examiner is. Grades and evaluation forms are not shown here.</div>
+    </div>
   </div>
 
   <div id="pApp" hidden>
@@ -151,7 +162,7 @@ const run = () => google.script.run;
 let T = '', EMAIL = '', D = null, SKEW = 0;
 document.title = INFO.title; $('title').textContent = INFO.title;
 
-function show(id){ ['pLogin','pCode','pApp'].forEach(p => $(p).hidden = p !== id); }
+function show(id){ ['pLogin','pCode','pApp','pStu'].forEach(p => $(p).hidden = p !== id); }
 function msg(id, m, ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
 
 /* ---------- sign in ---------- */
@@ -160,7 +171,7 @@ function sendCode(){
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msg('m1','Enter a valid e-mail address.');
   $('bSend').disabled=true;
   run().withSuccessHandler(()=>{ $('bSend').disabled=false; EMAIL=email;
-      $('sentNote').textContent='If '+email+' is on the examiner list, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too.';
+      $('sentNote').textContent='If '+email+' is on the list, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too.';
       $('code').value=''; msg('m2',''); show('pCode'); $('code').focus(); })
     .withFailureHandler(e=>{ $('bSend').disabled=false; msg('m1',e.message); }).requestCode(email);
 }
@@ -169,15 +180,24 @@ function verify(){
   const code=$('code').value.trim(); msg('m2','');
   if(!/^\d{6}$/.test(code)) return msg('m2','Enter the 6-digit code.');
   $('bVer').disabled=true;
-  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); load(false); })
+  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); store.set('st_role',r.role); r.role==='student'?loadStudent(false):load(false); })
     .withFailureHandler(e=>{ $('bVer').disabled=false; msg('m2',e.message); }).verifyCode(EMAIL,code);
 }
 let leaveWarned=false;
 function signOut(){
   if(unsavedCount() && !leaveWarned){ leaveWarned=true; $('allSt').textContent='You have unsaved changes. Click "Sign out" again to leave without saving.'; return; }
   leaveWarned=false;
-  const t=T; T=''; D=null; store.del('st_tok'); if(t) run().examinerLogout(t);
+  const t=T; T=''; D=null; store.del('st_tok'); store.del('st_role'); if(t) run().examinerLogout(t);
   $('list').innerHTML=''; $('em').value=''; msg('m1','You have signed out.',true); show('pLogin');
+}
+function loadStudent(quiet){
+  run().withSuccessHandler(d=>{
+      $('stuList').innerHTML=d.students.map(x=>'<div style="border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px">'+
+        '<div class="mut">Student</div><div><b>'+esc(x.no)+'</b> &nbsp; '+esc(x.first+' '+x.last)+'</div>'+
+        '<div class="mut" style="margin-top:10px">Your examiner</div><div style="font-size:1.1rem"><b>'+esc(x.examiner)+'</b></div>'+
+        '<div><a href="mailto:'+esc(x.examinerEmail)+'">'+esc(x.examinerEmail)+'</a></div></div>').join('');
+      show('pStu'); })
+    .withFailureHandler(e=>{ T=''; store.del('st_tok'); store.del('st_role'); show('pLogin'); if(!quiet) msg('m1',e.message); }).getMyExaminer(T);
 }
 function load(quiet){
   run().withSuccessHandler(d=>{ D=d; render(); show('pApp'); })
@@ -372,7 +392,7 @@ function doPrint(){ try{ window.print(); }catch(e){} }
 
 /* ---------- start ---------- */
 const saved=store.get('st_tok');
-if(saved){ T=saved; load(true); } else show('pLogin');
+if(saved){ T=saved; store.get('st_role')==='student' ? loadStudent(true) : load(true); } else show('pLogin');
 </script>
 </body>
 </html>

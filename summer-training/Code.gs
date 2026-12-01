@@ -9,8 +9,11 @@ const DEFAULTS = {
   announcement: '',
   dueDate: '',           // 'yyyy-MM-ddTHH:mm' in the script time zone; empty = no due date
   lockAfterDue: true,    // true = nobody can save after the due date
-  reminders: true        // daily e-mail to examiners who are not finished, from 2 days before the due date
+  reminders: true,       // daily e-mail to examiners who are not finished, from 2 days before the due date
+  studentAccess: true    // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
 };
+const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
+const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
 const REQUIRED = [['sim', 'Similarity (%)'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
 // The 11 rows of the evaluation form, each rated 1 (Low) .. 5 (High).  g=1: report based (Mark 1), g=2: presentation/format (Mark 2)
@@ -157,6 +160,16 @@ function otpDigits_() {
   return ('000000' + (n % 1000000)).slice(-6);
 }
 
+/** 'examiner' if the e-mail is an Examiner Email, 'student' if it is a student's E-mail or Second E-mail, else ''. */
+function roleOf_(email, all) {
+  let stu = false;
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].exEmail === email) return 'examiner';
+    if (normEmail_(all[i].email) === email || normEmail_(all[i].email2) === email) stu = true;
+  }
+  return stu ? 'student' : '';
+}
+
 /** Always answers the same way, whether or not the e-mail is on the list (no e-mail guessing). */
 function requestCode(emailRaw) {
   const email = normEmail_(emailRaw);
@@ -167,8 +180,16 @@ function requestCode(emailRaw) {
   if (n >= 5) throw new Error('Too many code requests for this e-mail. Try again in an hour.');
   c.put(cd, '1', 60);
   c.put(hr, String(n + 1), 3600);
-  const mine = allStudents_().filter(s => s.exEmail === email);
-  if (mine.length) {
+  const s = getSettings_(), role = roleOf_(email, allStudents_());
+  let allowed = role === 'examiner' || (role === 'student' && s.studentAccess);
+  if (role !== 'examiner') {
+    // one shared brake for students and unknown addresses alike, so nobody can use up the daily e-mail quota
+    const gk = 'g|' + Math.floor(Date.now() / 3600000), g = Number(c.get(gk) || 0);
+    if (g >= STUDENT_CODES_PER_HOUR) throw new Error('Too many sign-in requests right now. Please try again later.');
+    c.put(gk, String(g + 1), 3600);
+    if (allowed) { try { if (MailApp.getRemainingDailyQuota() <= MAIL_RESERVE) allowed = false; } catch (e) {} }
+  }
+  if (allowed) {
     const code = otpDigits_();
     c.put('otp|' + hash_(email), JSON.stringify({ h: hash_(code + '|' + email), att: 0, exp: Date.now() + OTP_MINUTES * 60000 }), OTP_MINUTES * 60);
     try {
@@ -189,17 +210,33 @@ function verifyCode(emailRaw, codeRaw) {
   if (Date.now() > o.exp || o.att >= 5) { c.remove(k); throw bad; }
   if (hash_(code + '|' + email) !== o.h) { o.att++; c.put(k, JSON.stringify(o), OTP_MINUTES * 60); throw bad; }
   c.remove(k);                                   // one use only
+  const role = roleOf_(email, allStudents_());
+  if (!role || (role === 'student' && !getSettings_().studentAccess)) throw bad;
   const token = Utilities.getUuid();
-  c.put('ex|' + token, email, SESSION_HOURS * 3600);
-  audit_(email, 'LOGIN', '', '');
-  return { token: token };
+  c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, email, SESSION_HOURS * 3600);
+  audit_(email, role === 'examiner' ? 'LOGIN' : 'LOGIN_STUDENT', '', '');
+  return { token: token, role: role };
 }
 function ex_(t) {
   const e = t && CacheService.getScriptCache().get('ex|' + t);
   if (!e) throw new Error('Session expired. Please sign in again.');
   return e;
 }
-function examinerLogout(t) { if (t) CacheService.getScriptCache().remove('ex|' + t); return true; }
+function stu_(t) {
+  const e = t && CacheService.getScriptCache().get('stu|' + t);
+  if (!e) throw new Error('Session expired. Please sign in again.');
+  return e;
+}
+function examinerLogout(t) { if (t) { const c = CacheService.getScriptCache(); c.remove('ex|' + t); c.remove('stu|' + t); } return true; }
+
+/* ===================== student: sees only who the examiner is (read-only) ===================== */
+function getMyExaminer(t) {
+  const email = stu_(t), s = getSettings_();
+  if (!s.studentAccess) throw new Error('Student sign-in is switched off by the administrator.');
+  const mine = allStudents_().filter(x => normEmail_(x.email) === email || normEmail_(x.email2) === email);
+  if (!mine.length) throw new Error('This e-mail is not in the student list any more.');
+  return { title: s.title, students: mine.map(x => ({ no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail })) };
+}
 
 /* ===================== examiner: students ===================== */
 function getMyStudents(t) {
@@ -311,7 +348,8 @@ function adminSaveSettings(t, o) {
   const due = norm_(o.dueDate);
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
-              announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders };
+              announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
+              studentAccess: !!o.studentAccess };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
