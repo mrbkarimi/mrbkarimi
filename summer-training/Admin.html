@@ -42,7 +42,7 @@
     <div class="tabs">
       <button id="t_ov" class="on" onclick="tab('ov')">Overview</button>
       <button id="t_im" onclick="tab('im')">Import list</button>
-      <button id="t_ad" onclick="tab('ad')">Add student</button>
+      <button id="t_ad" onclick="tab('ad')">Add / edit student</button>
       <button id="t_se" onclick="tab('se')">Settings</button>
       <button class="out" onclick="logout()">Sign out</button>
     </div>
@@ -87,8 +87,8 @@
     </div>
 
     <div id="p_ad" class="card" hidden>
-      <h2>Add a student</h2>
-      <p class="hint">Adds one student to the list. To change an existing student (for example a new examiner), import the corrected list instead. To remove a student, use the Remove button in the "All students" table on the Overview tab.</p>
+      <h2 id="adTitle">Add a student</h2>
+      <p class="hint" id="adHint">Adds one student to the list. To change or remove an existing student, use the Edit and Remove buttons in the "All students" table on the Overview tab.</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
         <div><label class="f">Student number</label><input id="a_no" type="text" maxlength="20"></div>
         <div><label class="f">First name</label><input id="a_first" type="text" maxlength="80"></div>
@@ -99,6 +99,7 @@
         <div><label class="f">Examiner name</label><input id="a_exname" type="text" maxlength="120"></div>
       </div>
       <button id="ba" onclick="addStudent()">Add student</button>
+      <button id="bac" class="sec" onclick="resetAdd()" hidden>Cancel</button>
       <div id="admsg" class="msg"></div>
     </div>
 
@@ -160,18 +161,38 @@ function renderStudents(){
   const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
     (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
-  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td><button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="18">No students.</td></tr>';
+  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td style="white-space:nowrap"><button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="18">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }
 
 /* ---------- add / remove one student ---------- */
 function fillExaminer(){ const v=$('a_exem').value.trim().toLowerCase(), e=D.examiners.find(x=>x.email===v); if(e) $('a_exname').value=e.name; }
+let EDIT_NO='';
+function formData(){ return {no:$('a_no').value,first:$('a_first').value,last:$('a_last').value,email:$('a_em').value,email2:$('a_em2').value,exEmail:$('a_exem').value,examiner:$('a_exname').value}; }
+function resetAdd(){
+  EDIT_NO=''; ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value='');
+  $('adTitle').textContent='Add a student'; $('ba').textContent='Add student'; $('bac').hidden=true;
+  $('adHint').textContent='Adds one student to the list. To change or remove an existing student, use the Edit and Remove buttons in the "All students" table on the Overview tab.';
+}
+function editStudent(b){
+  const s=D.students.find(x=>x.no===b.dataset.no); if(!s) return;
+  EDIT_NO=s.no; $('a_no').value=s.no; $('a_first').value=s.first; $('a_last').value=s.last; $('a_em').value=s.email; $('a_em2').value=s.email2;
+  $('a_exem').value=s.exEmail; $('a_exname').value=s.examiner;
+  $('adTitle').textContent='Edit student '+s.no; $('ba').textContent='Save changes'; $('bac').hidden=false;
+  $('adHint').textContent='Change anything below and click Save changes. Grades already entered stay with the student, also if you move the student to another examiner.';
+  msg('admsg',''); tab('ad'); window.scrollTo(0,0);
+}
 function addStudent(){
-  const b=$('ba'); b.disabled=true; msg('admsg','Adding...',true);
+  const b=$('ba'), editing=!!EDIT_NO; b.disabled=true; msg('admsg',editing?'Saving...':'Adding...',true);
+  if(editing){
+    google.script.run.withSuccessHandler(r=>{ b.disabled=false; resetAdd();
+        msg('admsg','Student '+r.edited+' saved.'+(r.examinerChanged&&r.hadGrades?' The new examiner now sees the grades already entered.':''),true); load(); })
+      .withFailureHandler(guard(b,'admsg')).adminEditStudent(T,EDIT_NO,formData());
+    return;
+  }
   google.script.run.withSuccessHandler(r=>{ b.disabled=false; msg('admsg','Student '+r.added+' added.',true);
       ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value=''); load(); })
-    .withFailureHandler(guard(b,'admsg'))
-    .adminAddStudent(T,{no:$('a_no').value,first:$('a_first').value,last:$('a_last').value,email:$('a_em').value,email2:$('a_em2').value,exEmail:$('a_exem').value,examiner:$('a_exname').value});
+    .withFailureHandler(guard(b,'admsg')).adminAddStudent(T,formData());
 }
 function removeStudent(b){
   if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent=b.dataset.g?'Sure? Deletes grades':'Sure?'; return; }

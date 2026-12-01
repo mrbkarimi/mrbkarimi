@@ -479,6 +479,31 @@ function adminAddStudent(t, o) {
   } finally { lock.releaseLock(); }
 }
 
+/** Admin: edit the list information of one student (number, names, e-mails, examiner). Grades already entered stay with the student. */
+function adminEditStudent(t, oldNoRaw, o) {
+  adm_(t);
+  o = o || {};
+  const oldNo = normNo_(oldNoRaw), no = normNo_(o.no), exEmail = normEmail_(o.exEmail), examiner = norm_(o.examiner),
+        first = norm_(o.first), last = norm_(o.last), e1 = norm_(o.email), e2 = norm_(o.email2);
+  if (!validNo_(no)) throw new Error('Enter a valid student number (4-20 letters or digits).');
+  if (!validEmail_(exEmail)) throw new Error('Enter a valid examiner e-mail address.');
+  if (!examiner) throw new Error('Enter the examiner name.');
+  if (!first || !last) throw new Error('Enter the student name and surname.');
+  if (e1 && !validEmail_(normEmail_(e1))) throw new Error('The student e-mail is not valid.');
+  if (e2 && !validEmail_(normEmail_(e2))) throw new Error('The second e-mail is not valid.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const all = allStudents_(), st = all.filter(x => x.no === oldNo)[0];
+    if (!st) throw new Error('Student not found.');
+    if (no !== oldNo && all.some(x => x.no === no)) throw new Error('Student number ' + no + ' already belongs to another student.');
+    const before = { no: st.no, first: st.first, last: st.last, email: st.email, email2: st.email2, examiner: st.examiner, exEmail: st.exEmail };
+    sheet_('Students').getRange(st.row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
+    audit_('admin', 'EDIT', oldNo, JSON.stringify({ before: before, after: { no: no, first: first, last: last, email: e1, email2: e2, examiner: examiner, exEmail: exEmail } }));
+    return { edited: no, examinerChanged: before.exEmail !== exEmail, hadGrades: !!st.updated };
+  } finally { lock.releaseLock(); }
+}
+
 /** Admin: remove one student (and everything entered for them). A copy of what was entered is kept in the Audit tab. */
 function adminRemoveStudent(t, noRaw) {
   adm_(t);
