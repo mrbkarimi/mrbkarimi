@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  :root{--bg:#f1f4fb;--card:#fff;--ink:#1c2333;--mut:#667;--pri:#1f5fbf;--err:#c62828;--ok:#1b7f3b;--line:#d9deea;--warn:#fff4e0}
+  *{box-sizing:border-box} [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:16px}
+  .head{background:linear-gradient(135deg,#1f5fbf,#153f86);color:#fff;padding:20px 24px;border-radius:14px;margin-bottom:14px}
+  .head h1{margin:0;font-size:1.35rem;line-height:1.25} .head small{opacity:.85}
+  .card{background:var(--card);border-radius:14px;padding:22px;box-shadow:0 2px 12px rgba(20,30,60,.08);margin-bottom:14px}
+  label.f{display:block;font-weight:600;margin:12px 0 6px}
+  input[type=text],input[type=email],input[type=number],select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  textarea{min-height:70px}
+  input[readonly]{background:#f1f4fb;font-weight:700}
+  button{padding:11px 18px;border:0;border-radius:9px;background:var(--pri);color:#fff;font:600 1rem inherit;cursor:pointer;margin-top:12px}
+  button.sec{background:#e9edf8;color:var(--ink)} button:disabled{opacity:.5;cursor:not-allowed}
+  .msg{margin-top:12px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .notice{background:var(--warn);border:1px solid #f0cf94;border-radius:10px;padding:11px 14px;margin-bottom:14px}
+  .closed{background:#fdecea;border-color:#f3b4ae}
+  .top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .top b{font-size:1.05rem} .mut{color:var(--mut);font-size:.9rem}
+  .bar{height:8px;background:#e3e8f5;border-radius:6px;overflow:hidden;margin:8px 0} .bar i{display:block;height:100%;background:var(--ok)}
+  .tools{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:12px 0} @media(max-width:560px){.tools{grid-template-columns:1fr}}
+  details.stu{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
+  details.stu[open]{box-shadow:0 2px 10px rgba(20,30,60,.08)}
+  summary{cursor:pointer;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary .no{font:700 .95rem monospace;background:#eef2fb;padding:2px 8px;border-radius:6px}
+  summary .nm{font-weight:600;flex:1;min-width:160px} summary .sm{color:var(--mut);font-size:.9rem}
+  .chip{font-size:.78rem;font-weight:700;padding:2px 10px;border-radius:20px}
+  .chip.done{background:#e3f4e8;color:var(--ok)} .chip.prog{background:#fff1d6;color:#9a6200} .chip.new{background:#eceff6;color:#556}
+  .chip.unsaved{background:#fde3e1;color:var(--err)}
+  .body{padding:4px 14px 14px;border-top:1px solid var(--line)}
+  .info{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px;margin:10px 0;font-size:.92rem}
+  .info b{color:var(--mut);font-weight:600;display:block;font-size:.78rem;text-transform:uppercase;letter-spacing:.03em}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px}
+  .grid label{font-size:.85rem;font-weight:600;color:#445} .grid label span{display:block;margin-bottom:3px}
+  .grid .wide{grid-column:1/-1}
+  .sep{grid-column:1/-1;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut);margin-top:6px;letter-spacing:.04em}
+  .saverow{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .saverow .st{font-size:.88rem;color:var(--mut)} .saverow .st.err{color:var(--err);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><h1 id="title"></h1><small>Examiner access</small></div>
+
+  <div class="card" id="pLogin">
+    <h2 style="margin:0 0 6px;font-size:1.1rem">Sign in</h2>
+    <p class="mut" style="margin:0">Enter your examiner e-mail address. If it is on the list, a one-time code is sent to it.</p>
+    <label class="f" for="em">E-mail</label>
+    <input id="em" type="email" autocomplete="email" onkeydown="if(event.key==='Enter')sendCode()">
+    <button id="bSend" onclick="sendCode()">Send me a code</button>
+    <div id="m1" class="msg"></div>
+  </div>
+
+  <div class="card" id="pCode" hidden>
+    <h2 style="margin:0 0 6px;font-size:1.1rem">Enter your code</h2>
+    <p id="sentNote" class="mut" style="margin:0"></p>
+    <label class="f" for="code">6-digit code</label>
+    <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')verify()">
+    <button id="bVer" onclick="verify()">Sign in</button>
+    <button class="sec" onclick="backToEmail()">Use another e-mail</button>
+    <div id="m2" class="msg"></div>
+  </div>
+
+  <div id="pApp" hidden>
+    <div id="ann"></div>
+    <div class="card">
+      <div class="top">
+        <div><b id="exName"></b><br><span class="mut" id="exEmail"></span></div>
+        <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
+      </div>
+      <div class="mut" id="progTxt" style="margin-top:12px"></div>
+      <div class="bar"><i id="progBar" style="width:0"></i></div>
+      <div class="tools">
+        <input id="q" type="text" placeholder="Search by student number or name" oninput="applyFilter()">
+        <select id="flt" onchange="applyFilter()"><option value="all">All students</option><option value="todo">Not complete</option><option value="done">Complete</option></select>
+      </div>
+      <div class="saverow">
+        <button id="bAll" onclick="saveAll()" style="margin:0" disabled>Save all unsaved</button>
+        <span class="st" id="allSt"></span>
+      </div>
+    </div>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+const INFO = <?!= info ?>;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = { get:k=>{try{return localStorage.getItem(k)}catch(e){return null}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}, del:k=>{try{localStorage.removeItem(k)}catch(e){}} };
+const run = () => google.script.run;
+let T = '', EMAIL = '', D = null;
+document.title = INFO.title; $('title').textContent = INFO.title;
+
+function show(id){ ['pLogin','pCode','pApp'].forEach(p => $(p).hidden = p !== id); }
+function msg(id, m, ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
+
+/* ---------- sign in ---------- */
+function sendCode(){
+  const email=$('em').value.trim(); msg('m1','');
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msg('m1','Enter a valid e-mail address.');
+  $('bSend').disabled=true;
+  run().withSuccessHandler(()=>{ $('bSend').disabled=false; EMAIL=email;
+      $('sentNote').textContent='If '+email+' is on the examiner list, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too.';
+      $('code').value=''; msg('m2',''); show('pCode'); $('code').focus(); })
+    .withFailureHandler(e=>{ $('bSend').disabled=false; msg('m1',e.message); }).requestCode(email);
+}
+function backToEmail(){ show('pLogin'); }
+function verify(){
+  const code=$('code').value.trim(); msg('m2','');
+  if(!/^\d{6}$/.test(code)) return msg('m2','Enter the 6-digit code.');
+  $('bVer').disabled=true;
+  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); load(false); })
+    .withFailureHandler(e=>{ $('bVer').disabled=false; msg('m2',e.message); }).verifyCode(EMAIL,code);
+}
+let leaveWarned=false;
+function signOut(){
+  if(unsavedCount() && !leaveWarned){ leaveWarned=true; $('allSt').textContent='You have unsaved changes. Click "Sign out" again to leave without saving.'; return; }
+  leaveWarned=false;
+  const t=T; T=''; D=null; store.del('st_tok'); if(t) run().examinerLogout(t);
+  $('list').innerHTML=''; $('em').value=''; msg('m1','You have signed out.',true); show('pLogin');
+}
+function load(quiet){
+  run().withSuccessHandler(d=>{ D=d; render(); show('pApp'); })
+    .withFailureHandler(e=>{ T=''; store.del('st_tok'); show('pLogin'); if(!quiet) msg('m1',e.message); }).getMyStudents(T);
+}
+
+/* ---------- dashboard ---------- */
+function status(s){
+  if(s.complete) return ['Complete','done'];
+  if(s.mark1!==''||s.mark2!==''||s.grade||s.sim!==''||s.appL||s.accL||s.report||s.logbook) return ['In progress','prog'];
+  return ['Not started','new'];
+}
+function opts(list, val){ return list.map(o=>'<option value="'+esc(o[0])+'"'+(String(val)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join(''); }
+const YN=[['','Select'],['YES','YES'],['NO','NO']];
+function card(s){
+  const dis = D.open ? '' : ' disabled';
+  const yn=(f,l,v)=>'<label><span>'+l+'</span><select data-f="'+f+'"'+dis+'>'+opts(YN,v)+'</select></label>';
+  return '<details class="stu" data-no="'+esc(s.no)+'" data-q="'+esc((s.no+' '+s.first+' '+s.last).toLowerCase())+'">'+
+   '<summary><span class="no">'+esc(s.no)+'</span><span class="nm">'+esc(s.first+' '+s.last)+'</span><span class="sm"></span><span class="chip"></span></summary>'+
+   '<div class="body"><div class="info">'+
+     '<div><b>Student number</b>'+esc(s.no)+'</div><div><b>Name</b>'+esc(s.first)+'</div><div><b>Surname</b>'+esc(s.last)+'</div>'+
+     '<div><b>E-mail</b>'+esc(s.email||'-')+'</div><div><b>Second e-mail</b>'+esc(s.email2||'-')+'</div></div>'+
+   '<div class="grid">'+
+     '<div class="sep">Evaluation form</div>'+
+     '<label><span>Mark 1</span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark1" value="'+esc(s.mark1)+'"'+dis+'></label>'+
+     '<label><span>Mark 2</span><input type="number" step="0.01" min="0" max="'+D.maxTotal+'" data-f="mark2" value="'+esc(s.mark2)+'"'+dis+'></label>'+
+     '<label><span>Total = Mark 1 + Mark 2</span><input type="text" data-total readonly tabindex="-1"></label>'+
+     '<label><span>Grade</span><select data-f="grade"'+dis+'>'+opts([['','Select'],['S','S (Satisfactory)'],['U','U (Unsatisfactory)']],s.grade)+'</select></label>'+
+     '<label><span>Similarity (%)</span><input type="number" step="0.01" min="0" max="100" data-f="sim" value="'+esc(s.sim)+'"'+dis+'></label>'+
+     '<div class="sep">Submitted documents</div>'+
+     yn('appL','Application L.',s.appL)+yn('accL','Acceptance L.',s.accL)+yn('report','Report',s.report)+yn('logbook','Logbook',s.logbook)+
+     '<label class="wide"><span>Notes</span><textarea data-f="notes" maxlength="1000"'+dis+'>'+esc(s.notes)+'</textarea></label>'+
+   '</div>'+
+   '<div class="saverow" style="margin-top:6px"><button class="save"'+dis+'>Save</button><span class="st"></span></div></div></details>';
+}
+function render(){
+  $('exName').textContent=D.name; $('exEmail').textContent=D.email;
+  let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
+  if(!D.open) a+='<div class="notice closed"><b>Grade entry is closed.</b> You can view the list but not save changes.</div>';
+  $('ann').innerHTML=a;
+  $('list').innerHTML=D.students.map(card).join('');
+  D.students.forEach(s=>paint(document.querySelector('details[data-no="'+CSS.escape(s.no)+'"]'), s, ''));
+  summary(); applyFilter();
+}
+function el(no){ return document.querySelector('details[data-no="'+CSS.escape(no)+'"]'); }
+function paint(c, s, st){   // refresh a card from server data
+  c._s=s; c.dataset.dirty='';
+  c.querySelectorAll('[data-f]').forEach(i=>{ i.value = s[i.dataset.f]===undefined||s[i.dataset.f]===null ? '' : s[i.dataset.f]; });
+  recalc(c);
+  const [t,k]=status(s); const chip=c.querySelector('.chip'); chip.textContent=t; chip.className='chip '+k;
+  c.dataset.done = s.complete ? '1' : '';
+  c.querySelector('.sm').textContent = s.total!==''&&s.total!==undefined ? 'Total '+s.total+(s.grade?' · '+s.grade:'') : '';
+  const stEl=c.querySelector('.saverow .st'); stEl.className='st'; stEl.textContent = st || (s.updated?'Last saved '+s.updated+' by '+s.updatedBy:'');
+}
+function vals(c){ const o={}; c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); return o; }
+function recalc(c){
+  const v=vals(c), a=parseFloat(v.mark1), b=parseFloat(v.mark2);
+  c.querySelector('[data-total]').value = (isNaN(a)||isNaN(b)) ? '' : (Math.round((a+b)*100)/100);
+}
+function localError(c){
+  const v=vals(c), t=c.querySelector('[data-total]').value;
+  if(t!=='' && parseFloat(t)>D.maxTotal) return 'Total ('+t+') cannot be more than '+D.maxTotal+'.';
+  for(const k of ['mark1','mark2']) if(v[k]!=='' && (isNaN(+v[k])||+v[k]<0)) return 'Marks must be numbers of 0 or more.';
+  if(v.sim!=='' && (isNaN(+v.sim)||+v.sim<0||+v.sim>100)) return 'Similarity must be between 0 and 100.';
+  return '';
+}
+function unsavedCount(){ return document.querySelectorAll('details.stu[data-dirty="1"]').length; }
+function summary(){
+  const n=D.students.length, d=document.querySelectorAll('details.stu[data-done="1"]').length;
+  $('progTxt').textContent=d+' of '+n+' students complete'; $('progBar').style.width=(n?d*100/n:0)+'%';
+  const u=unsavedCount(); $('bAll').disabled=!u||!D.open; $('allSt').textContent=u?u+' unsaved change'+(u>1?'s':''):'';
+}
+function applyFilter(){
+  const q=$('q').value.trim().toLowerCase(), f=$('flt').value;
+  document.querySelectorAll('details.stu').forEach(c=>{
+    const okq=!q||c.dataset.q.indexOf(q)>=0, dn=c.dataset.done==='1';
+    c.hidden=!(okq&&(f==='all'||(f==='done'&&dn)||(f==='todo'&&!dn)));
+  });
+}
+function markDirty(c){
+  recalc(c); c.dataset.dirty='1';
+  const st=c.querySelector('.saverow .st'); st.className='st err'; st.textContent='Unsaved changes';
+  const chip=c.querySelector('.chip'); chip.textContent='Unsaved'; chip.className='chip unsaved';
+  summary();
+}
+function saveCard(c, done){
+  const err=localError(c), st=c.querySelector('.saverow .st'), btn=c.querySelector('.save');
+  if(err){ st.className='st err'; st.textContent=err; c.open=true; if(done) done(false); return; }
+  btn.disabled=true; st.className='st'; st.textContent='Saving...';
+  run().withSuccessHandler(s=>{ btn.disabled=!D.open; const i=D.students.findIndex(x=>x.no===s.no); D.students[i]=s; paint(c,s,'Saved '+new Date().toLocaleTimeString()); summary(); applyFilter(); if(done) done(true); })
+    .withFailureHandler(e=>{ btn.disabled=!D.open; st.className='st err'; st.textContent=e.message; c.open=true;
+        if(/Session expired/.test(e.message)){ T=''; store.del('st_tok'); show('pLogin'); msg('m1',e.message); } if(done) done(false); })
+    .saveStudent(T, c.dataset.no, vals(c));
+}
+function saveAll(){
+  const list=[...document.querySelectorAll('details.stu[data-dirty="1"]')]; $('bAll').disabled=true;
+  (function next(i){ if(i>=list.length){ summary(); return; } saveCard(list[i], ok=>next(i+1)); })(0);
+}
+$('list').addEventListener('input', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f) markDirty(c); });
+$('list').addEventListener('change', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f && c.dataset.dirty!=='1') markDirty(c); });
+$('list').addEventListener('click', e=>{ if(e.target.classList.contains('save')){ e.preventDefault(); saveCard(e.target.closest('details.stu')); } });
+window.addEventListener('beforeunload', e=>{ if(D && unsavedCount()){ e.preventDefault(); e.returnValue=''; } });
+
+/* ---------- start ---------- */
+const saved=store.get('st_tok');
+if(saved){ T=saved; load(true); } else show('pLogin');
+</script>
+</body>
+</html>

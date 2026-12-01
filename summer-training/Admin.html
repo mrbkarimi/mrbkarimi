@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{--bg:#f1f4fb;--card:#fff;--ink:#1c2333;--mut:#667;--pri:#1f5fbf;--err:#c62828;--ok:#1b7f3b;--line:#d9deea;--warn:#fff4e0}
+  *{box-sizing:border-box} [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border-radius:14px;padding:20px;box-shadow:0 2px 12px rgba(20,30,60,.08);margin-bottom:14px}
+  h1{font-size:1.3rem;margin:0 0 10px} h2{font-size:1.05rem;margin:0 0 10px}
+  label.f{display:block;font-weight:600;margin:12px 0 4px}
+  input[type=text],input[type=password],input[type=number],input[type=file],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  textarea{min-height:90px;font-family:monospace;font-size:13px}
+  button{padding:9px 16px;border:0;border-radius:8px;background:var(--pri);color:#fff;font:600 .95rem inherit;cursor:pointer;margin-top:10px}
+  button.sec{background:#e9edf8;color:var(--ink)} button.danger{background:var(--err)} button:disabled{opacity:.5;cursor:not-allowed}
+  .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap} .tabs button{margin:0;background:#e9edf8;color:var(--ink)} .tabs button.on{background:var(--pri);color:#fff}
+  .tabs button.out{margin-left:auto;background:#fff;color:var(--err);border:1px solid var(--err)}
+  .msg{margin-top:10px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+  th{background:#f0f3fb;position:sticky;top:0} td.wrap,th.wrap{white-space:normal;min-width:180px}
+  .tw{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
+  .chk{display:flex;gap:8px;align-items:center;margin:12px 0} .chk input{width:18px;height:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px} .stat{background:#f7f9ff;border-radius:10px;padding:10px}
+  .stat b{font-size:1.3rem} .hint{color:var(--mut);font-size:.85rem}
+  .box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fafbff;margin-top:12px}
+  .warnbox{background:var(--warn);border:1px solid #f0cf94} .bad{color:var(--err);font-weight:700}
+  .bar{display:inline-block;width:80px;height:8px;background:#e3e8f5;border-radius:6px;overflow:hidden;vertical-align:middle} .bar i{display:block;height:100%;background:var(--ok)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" id="login">
+    <h1>Admin login</h1>
+    <input id="pw" type="password" placeholder="Admin password" onkeydown="if(event.key==='Enter')login()">
+    <button id="bl" onclick="login()">Log in</button>
+    <div id="lmsg" class="msg err"></div>
+  </div>
+
+  <div id="app" hidden>
+    <div class="tabs">
+      <button id="t_ov" class="on" onclick="tab('ov')">Overview</button>
+      <button id="t_im" onclick="tab('im')">Import list</button>
+      <button id="t_se" onclick="tab('se')">Settings</button>
+      <button class="out" onclick="logout()">Sign out</button>
+    </div>
+
+    <div id="p_ov">
+      <div class="card">
+        <h2>Progress <span class="hint" id="links"></span></h2>
+        <div class="grid" id="stats"></div>
+        <div class="tw" style="margin-top:12px;max-height:260px"><table><thead><tr><th>Examiner</th><th>E-mail</th><th>Students</th><th>Complete</th><th>Progress</th></tr></thead><tbody id="exRows"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>All students</h2>
+        <div class="grid" style="grid-template-columns:2fr 1fr 1fr">
+          <input id="q" type="text" placeholder="Search number, name, e-mail" oninput="renderStudents()">
+          <select id="fEx" onchange="renderStudents()"></select>
+          <select id="fSt" onchange="renderStudents()"><option value="all">All</option><option value="done">Complete</option><option value="todo">Not complete</option></select>
+        </div>
+        <div class="tw" style="margin-top:10px"><table><thead><tr><th>Examiner</th><th>St.No.</th><th>Name</th><th>Surname</th><th>E-mail</th><th>Second e-mail</th><th>Mark 1</th><th>Mark 2</th><th>Total</th><th>Grade</th><th>Sim. %</th><th>Appl. L.</th><th>Accept. L.</th><th>Report</th><th>Logbook</th><th class="wrap">Notes</th><th>Last saved</th></tr></thead><tbody id="stRows"></tbody></table></div>
+        <div class="hint" id="cnt" style="margin-top:6px"></div>
+      </div>
+    </div>
+
+    <div id="p_im" class="card" hidden>
+      <h2>Import the student / examiner list</h2>
+      <p class="hint">Columns: Examiner, Examiner Email, St.No., First Name, Surname, E-mail, Second E-mail (header row included; the order can differ).
+        New students are added, names/examiners of existing students are updated. <b>Grades already entered are never changed or deleted.</b></p>
+      <label class="f">Option 1: choose the Excel file (.xlsx / .xls / .csv, first sheet is used)</label>
+      <input id="file" type="file" accept=".xlsx,.xls,.csv" onchange="loadFile(this)">
+      <label class="f">Option 2: or paste the rows from Excel here</label>
+      <textarea id="txt" style="min-height:140px" oninput="resetPreview()"></textarea>
+      <div class="chk"><input id="rm" type="checkbox" onchange="resetPreview()"><span>Also <b>delete</b> students that are not in this list (their grades are deleted too)</span></div>
+      <button id="bp" class="sec" onclick="preview()">1. Check the list (nothing is saved)</button>
+      <div id="pv" class="box" hidden></div>
+      <button id="bi" onclick="doImport()" disabled>2. Import</button>
+      <div id="imsg" class="msg"></div>
+    </div>
+
+    <div id="p_se" class="card" hidden>
+      <h2>Settings</h2>
+      <label class="f">Page title</label><input id="s_title" type="text">
+      <label class="f">Message shown to examiners at the top (optional)</label><textarea id="s_ann" style="font-family:inherit"></textarea>
+      <label class="f">Maximum for Total (Mark 1 + Mark 2)</label><input id="s_max" type="number" min="1" max="1000">
+      <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades: examiners can look but not save)</span></div>
+      <button id="bs" onclick="saveSettings()">Save settings</button>
+      <div id="smsg" class="msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let T = '', D = null, pvKey = '';
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function msg(id,m,ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
+function tab(n){ ['ov','im','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); }
+function guard(btn,id){ return e=>{ if(btn) btn.disabled=false; const m=(e&&e.message)||'Error'; msg(id,m); if(/Session expired/.test(m)){ T=''; $('app').hidden=true; $('login').hidden=false; } }; }
+
+function login(){
+  $('bl').disabled=true; msg('lmsg','');
+  google.script.run.withSuccessHandler(t=>{ T=t; $('bl').disabled=false; $('pw').value=''; $('login').hidden=true; $('app').hidden=false; load(); })
+    .withFailureHandler(e=>{ $('bl').disabled=false; msg('lmsg',e.message); }).adminLogin($('pw').value);
+}
+function logout(){
+  const t=T; T=''; D=null; google.script.run.adminLogout(t);
+  $('app').hidden=true; $('login').hidden=false; $('stRows').innerHTML=''; $('txt').value='';
+  msg('lmsg','You have signed out.',true); tab('ov');
+}
+function load(){ google.script.run.withSuccessHandler(d=>{ D=d; render(); }).withFailureHandler(guard(null,'lmsg')).adminOverview(T); }
+
+function render(){
+  const s=D.settings, done=D.students.filter(x=>x.complete).length;
+  $('links').innerHTML='&middot; <a href="'+esc(D.sheetUrl)+'" target="_blank">Open database Sheet (File &gt; Download for Excel)</a>';
+  $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div>';
+  $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td><span class="bar"><i style="width:'+(e.count?e.done*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="5">No list imported yet. Use "Import list".</td></tr>';
+  $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
+  $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_max').value=s.maxTotal; $('s_open').checked=s.open;
+  renderStudents();
+}
+function renderStudents(){
+  const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
+  const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
+    (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
+  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td></tr>').join('')||'<tr><td colspan="17">No students.</td></tr>';
+  $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
+}
+
+/* ---------- import ---------- */
+function loadFile(inp){
+  const f=inp.files[0]; if(!f) return;
+  if(typeof XLSX==='undefined') return msg('imsg','Excel reader could not load. Paste the rows instead.');
+  const r=new FileReader();
+  r.onload=()=>{ try{
+      const wb=XLSX.read(new Uint8Array(r.result),{type:'array'});
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+      $('txt').value=rows.filter(x=>x.some(c=>String(c).trim()!=='')).map(x=>x.map(c=>String(c).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+      resetPreview(); msg('imsg','Loaded "'+f.name+'". Now click "1. Check the list".',true);
+    }catch(e){ msg('imsg','Could not read this file. Paste the rows instead.'); } };
+  r.onerror=()=>msg('imsg','Could not read the file.'); r.readAsArrayBuffer(f);
+}
+function key(){ return $('txt').value+'|'+$('rm').checked; }
+function resetPreview(){ pvKey=''; $('bi').disabled=true; $('pv').hidden=true; }
+function summaryHtml(r){
+  let h='<b>'+r.total+' students</b> in the list: <b>'+r.added+'</b> new, <b>'+r.updated+'</b> changed, '+r.unchanged+' unchanged, '+r.missing+' in the system but not in the list.';
+  h+='<br>Examiners: '+r.examiners.map(e=>esc(e.name)+' ('+e.count+')').join(', ');
+  if(r.removing) h+='<br><span class="bad">'+r.removing+' student(s) will be DELETED'+(r.missingWithGrades?', '+r.missingWithGrades+' of them with grades already entered':'')+'.</span>';
+  else if(r.missing) h+='<br>The '+r.missing+' missing student(s) will be kept (tick the delete box if you want them removed).';
+  if(r.reassignedWithGrades.length) h+='<br><span class="bad">Moved to another examiner although grades exist:</span> '+r.reassignedWithGrades.map(esc).join('; ');
+  if(r.warnings.length) h+='<br><span class="bad">Warnings ('+r.warnings.length+'):</span><br>'+r.warnings.slice(0,30).map(esc).join('<br>');
+  return h;
+}
+function preview(){
+  if(!$('txt').value.trim()) return msg('imsg','Choose a file or paste the rows first.');
+  $('bp').disabled=true; msg('imsg','Checking...',true);
+  const k=key();
+  google.script.run.withSuccessHandler(r=>{ $('bp').disabled=false; msg('imsg',''); const b=$('pv'); b.hidden=false; b.className='box'+((r.warnings.length||r.removing||r.reassignedWithGrades.length)?' warnbox':''); b.innerHTML=summaryHtml(r); pvKey=k; $('bi').disabled=false; })
+    .withFailureHandler(guard($('bp'),'imsg')).adminImport(T,$('txt').value,$('rm').checked,true);
+}
+function doImport(){
+  if(pvKey!==key()) return msg('imsg','The list changed. Click "1. Check the list" again.');
+  $('bi').disabled=true; msg('imsg','Importing...',true);
+  google.script.run.withSuccessHandler(r=>{ msg('imsg','Done: '+r.added+' added, '+r.updated+' updated'+(r.removing?', '+r.removing+' deleted':'')+'.',true); $('txt').value=''; $('file').value=''; resetPreview(); load(); })
+    .withFailureHandler(guard($('bi'),'imsg')).adminImport(T,$('txt').value,$('rm').checked,false);
+}
+
+/* ---------- settings ---------- */
+function saveSettings(){
+  $('bs').disabled=true;
+  google.script.run.withSuccessHandler(()=>{ $('bs').disabled=false; msg('smsg','Saved.',true); load(); }).withFailureHandler(guard($('bs'),'smsg'))
+    .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,maxTotal:$('s_max').value,open:$('s_open').checked});
+}
+</script>
+</body>
+</html>
