@@ -474,7 +474,8 @@ function sheetHtml(s){
   const apv=(s.jury||[]).filter(j=>j.state==='approved'), ap=apv.map(j=>esc(j.name)), nm=ap[0]||esc(D.name), g=k.grade;
   // dates come from the system: saving date for "presented on", approval day for each examiner (dots are left for handwriting if unknown)
   const dt=v=>{ const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(v||''); return m ? '<b>'+m[3]+' / '+m[2]+' / '+m[1]+'</b>' : '......... /......... / 20.......'; };
-  const sig=(n,name,date)=>'<div><div>Grade (<b>S</b> or <b>U</b>):</div><div class="gbox">'+esc(g)+'</div><div class="sline"></div><div class="nm">'+(name||'&nbsp;')+'</div>'+
+  const cnt=Math.max(1,apv.length);   // one filled block per approving examiner (at least the first)
+  const sig=(n,name,date)=>'<div><div>Grade (<b>S</b> or <b>U</b>):</div><div class="gbox">'+(n<=cnt?esc(g):'')+'</div><div class="sline"></div><div class="nm">'+(name||'&nbsp;')+'</div>'+
     '<div>Examiner '+n+' Name &amp; Signature</div><div style="margin-top:22px">Date '+dt(date)+'</div></div>';
   return '<h1>Cyprus International University</h1><h2>Department of Civil Engineering</h2><h2>CVLE300 Summer Practice Evaluation Form</h2>'+
     '<div class="idbox"><b>Student ID No.:</b> '+esc(s.no)+'&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>Student Name:</b> '+esc(s.first+' '+s.last)+'</div>'+
