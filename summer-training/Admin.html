@@ -351,7 +351,7 @@ function preview(){
 function doImport(){
   if(pvKey!==key()) return msg('imsg','The list changed. Click "1. Check the list" again.');
   $('bi').disabled=true; msg('imsg','Importing...',true);
-  google.script.run.withSuccessHandler(r=>{ msg('imsg','Done: '+r.added+' added, '+r.updated+' updated'+(r.removing?', '+r.removing+' deleted':'')+'.',true); $('txt').value=''; $('file').value=''; resetPreview(); load(); })
+  google.script.run.withSuccessHandler(r=>{ msg('imsg','Done: '+r.added+' added, '+r.updated+' updated, '+r.unchanged+' already in the list and unchanged'+(r.removing?', '+r.removing+' deleted':'')+'.',true); $('txt').value=''; $('file').value=''; resetPreview(); load(); })
     .withFailureHandler(guard($('bi'),'imsg')).adminImport(T,$('txt').value,$('rm').checked,false);
 }
 
