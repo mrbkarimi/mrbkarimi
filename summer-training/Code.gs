@@ -12,7 +12,8 @@ const DEFAULTS = {
   reminders: true,       // daily e-mail to examiners who are not finished, from 2 days before the due date
   studentAccess: true,   // students may sign in (e-mail or second e-mail from the list) to see who their examiner is
   footer: '',            // text at the bottom of the sign-in / examiner / student page, e.g. 'Developed by ...'
-  round: 'Fall 26-27'    // name of the CURRENT round; each finished round is archived under its own name
+  round: 'Fall 26-27',   // name of the CURRENT round; each finished round is archived under its own name
+  defaultJury: 2         // approvals needed to confirm a form, INCLUDING the examiner's own (1-5); the admin can set it per examiner
 };
 const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
@@ -39,12 +40,12 @@ const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
 const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, EMAIL2: 7,
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
-            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32 };   // R1..R1+10 = the 11 ratings
-const NCOLS = 32;
+            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35 };   // R1..R1+10 = the 11 ratings
+const NCOLS = 35;
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
-  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by'];
+  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)'];
 
 /* ===================== web entry ===================== */
 function doGet(e) {
@@ -148,6 +149,12 @@ function rowToStudent_(r, row) {
     updated: r[17] ? fmt_(r[17]) : '', updatedBy: norm_(r[18]) };
   RATINGS.forEach((x, i) => { s[x.k] = r[19 + i] === undefined ? '' : r[19 + i]; });
   s.finalized = !!r[30]; s.finalizedAt = r[30] ? fmt_(r[30]) : ''; s.finalizedBy = norm_(r[31]);
+  s.juryNeed = (r[32] === '' || r[32] === undefined) ? '' : Number(r[32]);
+  s.invited = norm_(r[33]) ? norm_(r[33]).split(',').map(normEmail_).filter(Boolean) : [];
+  let ap = [];
+  try { const j = JSON.parse(String(r[34] || '[]')); if (Array.isArray(j)) ap = j; } catch (e) {}
+  s.approvals = ap;                                    // [{e: e-mail, n: name, t: ISO time}]
+  s.waiting = ap.length > 0 && !s.finalized;           // sent for jury approval, not all approvals in yet
   s.complete = RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook;
   return s;
@@ -158,6 +165,22 @@ function studentsOf_(sh) {
   return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2));
 }
 function allStudents_() { return studentsOf_(sheet_('Students')); }
+function nameMap_(all) { const m = {}; all.forEach(x => { if (x.exEmail && !m[x.exEmail]) m[x.exEmail] = x.examiner; }); return m; }
+function juryView_(s, nameBy) {
+  const out = s.approvals.map(a => ({ email: a.e, name: a.n || nameBy[a.e] || a.e, state: 'approved', at: a.t ? fmt_(a.t) : '' }));
+  s.invited.forEach(e => { if (!s.approvals.some(a => a.e === e)) out.push({ email: e, name: nameBy[e] || e, state: 'pending', at: '' }); });
+  return out;
+}
+/** What leaves the server for an examiner: no row number, no examiner e-mail, jury shown as names + state. */
+function pubForm_(s, nameBy) {
+  const o = pub_(s); o.jury = juryView_(s, nameBy); o.needed = s.juryNeed; delete o.invited; delete o.approvals; return o;
+}
+function juryMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('JURY') || '{}'); } catch (e) { return {}; } }
+/** Approvals needed for forms of this examiner, the examiner's own included (admin: per examiner, otherwise the default). */
+function requiredFor_(email) {
+  const n = Number(juryMap_()[normEmail_(email)]);
+  return (n >= 1 && n <= 5) ? n : (Number(getSettings_().defaultJury) || 2);
+}
 function pub_(s) {   // what leaves the server for an examiner (no row numbers / examiner e-mail)
   const o = Object.assign({}, s); delete o.row; delete o.exEmail; return o;
 }
@@ -275,11 +298,15 @@ function priorConfirmed_() {
 }
 function getMyStudents(t) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
-  const mine = allStudents_().filter(x => x.exEmail === email);
+  const all = allStudents_(), nameBy = nameMap_(all);
+  const mine = all.filter(x => x.exEmail === email);
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
            title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(),
-           students: (function () { const pm = priorConfirmed_(); return mine.map(x => { const o = pub_(x); o.prior = (pm[x.no] || []).map(p => ({ examiner: p.examiner, at: p.at, you: p.exEmail === email })); return o; }); })(),
+           required: requiredFor_(email),
+           others: Object.keys(nameBy).filter(e => e !== email).map(e => ({ email: e, name: nameBy[e] })),
+           toApprove: all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email)).map(x => pubForm_(x, nameBy)),
+           students: (function () { const pm = priorConfirmed_(); return mine.map(x => { const o = pubForm_(x, nameBy); o.prior = (pm[x.no] || []).map(p => ({ examiner: p.examiner, at: p.at, you: p.exEmail === email })); return o; }); })(),
            items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })) };
 }
 
@@ -346,30 +373,82 @@ function saveStudent(t, noRaw, f) {
     const fin = sh.getRange(row, C.FIN, 1, 1).getValue();
     if (fin) throw new Error('WARNING: this student\'s evaluation has already been confirmed (finalized) by ' + keys[row - 2][0] + ' on ' + fmt_(fin) +
       ', so it cannot be changed. Ask the administrator to reopen it if it must be corrected.');
+    if (sh.getRange(row, C.APPR, 1, 1).getValue()) throw new Error('This form has been sent for jury approval, so it is locked. Withdraw the request first if you need to change it.');
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => rt[x.k])]);
     audit_(email, 'SAVE', no, JSON.stringify({ ratings: RATINGS.map(x => rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim }));
-    return pub_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row));
+    return pubForm_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row), nameMap_(allStudents_()));
   } finally { lock.releaseLock(); }
 }
 
-/** Examiner: lock a completed form after the jury has signed the printout. */
-function finalizeStudent(t, noRaw, confirmed) {
+/** Examiner step 1: send a completed form for jury approval. The examiner's own approval is counted; the other jury members
+ *  are chosen from the examiner list. The form is locked from now on. With 1 approval needed it is confirmed at once. */
+function submitForApproval(t, noRaw, invitedRaw) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
   if (!w.open) throw new Error(w.reason);
-  if (confirmed !== true) throw new Error('Tick the box to confirm that the form has been signed by at least two jury members.');
   const no = normNo_(noRaw);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const st = allStudents_().filter(x => x.no === no && x.exEmail === email)[0];
+    const all = allStudents_(), st = all.filter(x => x.no === no && x.exEmail === email)[0];
     if (!st) throw new Error('Student not found in your list.');
     if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + '.');
-    if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be finalized.');
-    sheet_('Students').getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), email]]);
-    audit_(email, 'FINALIZE', no, JSON.stringify({ total: st.total, grade: st.grade }));
-    return pub_(rowToStudent_(sheet_('Students').getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row));
+    if (st.approvals.length) throw new Error('This form has already been sent for jury approval.');
+    if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be sent for approval.');
+    const need = requiredFor_(email), nameBy = nameMap_(all), others = Object.keys(nameBy).filter(e => e !== email);
+    if (need - 1 > others.length) throw new Error('The administrator requires ' + need + ' approvals, but there are only ' + (others.length + 1) + ' examiners. Ask the administrator to lower the number.');
+    const inv = [], seen = {};
+    (Array.isArray(invitedRaw) ? invitedRaw : []).forEach(e => { e = normEmail_(e); if (e && !seen[e]) { seen[e] = true; inv.push(e); } });
+    if (inv.indexOf(email) >= 0) throw new Error('You cannot choose yourself: your own approval is counted when you send the form.');
+    inv.forEach(e => { if (!nameBy[e]) throw new Error(e + ' is not in the examiner list.'); });
+    if (inv.length !== need - 1) throw new Error(need === 1 ? 'No other jury member is needed for your forms.' : 'Choose exactly ' + (need - 1) + ' other jury member' + (need > 2 ? 's' : '') + ' to approve this form.');
+    const ap = [{ e: email, n: st.examiner, t: new Date().toISOString() }], sh = sheet_('Students');
+    sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([[need, inv.join(','), JSON.stringify(ap)]]);
+    if (ap.length >= need) sh.getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), st.examiner]]);
+    audit_(email, 'SEND_FOR_APPROVAL', no, JSON.stringify({ need: need, invited: inv, total: st.total, grade: st.grade }));
+    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+  } finally { lock.releaseLock(); }
+}
+
+/** Jury member: approve a form that was sent to you. When the last needed approval arrives the form is confirmed. */
+function approveStudent(t, noRaw, confirmed) {
+  const email = ex_(t), s = getSettings_(), w = windowState_(s);
+  if (!w.open) throw new Error(w.reason);
+  if (confirmed !== true) throw new Error('Tick the box to confirm that you have reviewed this evaluation and approve it.');
+  const no = normNo_(noRaw);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const all = allStudents_(), st = all.filter(x => x.no === no)[0], nameBy = nameMap_(all);
+    if (!st) throw new Error('Student not found.');
+    if (st.finalized || !st.approvals.length) throw new Error('This form is not waiting for approval.');
+    if (st.invited.indexOf(email) < 0) throw new Error('You were not asked to approve this form.');
+    if (st.approvals.some(a => a.e === email)) throw new Error('You have already approved this form.');
+    const ap = st.approvals.concat([{ e: email, n: nameBy[email] || email, t: new Date().toISOString() }]), sh = sheet_('Students');
+    sh.getRange(st.row, C.APPR, 1, 1).setValues([[JSON.stringify(ap)]]);
+    if (ap.length >= st.juryNeed) sh.getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), ap.map(a => a.n || a.e).join('; ')]]);
+    audit_(email, 'APPROVE', no, JSON.stringify({ approvals: ap.length, need: st.juryNeed }));
+    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+  } finally { lock.releaseLock(); }
+}
+
+/** Examiner: take back a form that is still waiting for approval (wrong jury member, or a correction is needed). */
+function withdrawApproval(t, noRaw) {
+  const email = ex_(t), s = getSettings_(), w = windowState_(s);
+  if (!w.open) throw new Error(w.reason);
+  const no = normNo_(noRaw);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const all = allStudents_(), st = all.filter(x => x.no === no && x.exEmail === email)[0];
+    if (!st) throw new Error('Student not found in your list.');
+    if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + ', so it cannot be withdrawn. Ask the administrator to reopen it.');
+    if (!st.approvals.length) throw new Error('This form has not been sent for approval.');
+    const sh = sheet_('Students');
+    sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([['', '', '']]);
+    audit_(email, 'WITHDRAW', no, JSON.stringify({ approvalsHad: st.approvals.length }));
+    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameMap_(all));
   } finally { lock.releaseLock(); }
 }
 
@@ -399,7 +478,7 @@ function adminOverview(t) {
   adm_(t);
   const st = allStudents_(), ex = {};
   st.forEach(s => {
-    const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0, final: 0 };
+    const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0, final: 0, need: requiredFor_(s.exEmail) };
     e.count++; if (s.complete) e.done++; if (s.finalized) e.final++;
   });
   const ash = sheet_('Archived forms'), an = ash.getLastRow();
@@ -420,7 +499,8 @@ function adminSaveSettings(t, o) {
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
-              round: norm_(o.round).slice(0, 60) || DEFAULTS.round };
+              round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
+              defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
@@ -462,26 +542,29 @@ function dailyReminders() {
 function sendReminders_(s, due, who) {
   const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
   const dueTxt = due === null ? 'as soon as possible' : dueText_(due);
-  const tot = {}, by = {};
-  allStudents_().forEach(x => {
+  const all = allStudents_(), nameBy = nameMap_(all), tot = {}, by = {}, waitFor = {};
+  all.forEach(x => {
     tot[x.exEmail] = (tot[x.exEmail] || 0) + 1;
-    if (!x.finalized) (by[x.exEmail] = by[x.exEmail] || { name: x.examiner, list: [] }).list.push(x);
+    if (!x.finalized) (by[x.exEmail] = by[x.exEmail] || []).push(x);
+    if (x.waiting) x.invited.forEach(e => { if (!x.approvals.some(a => a.e === e)) (waitFor[e] = waitFor[e] || []).push(x); });
   });
+  const targets = {}; Object.keys(by).forEach(k => { targets[k] = 1; }); Object.keys(waitFor).forEach(k => { targets[k] = 1; });
+  const line = x => ' - ' + x.no + '  ' + x.first + ' ' + x.last;
   let sent = 0, failed = 0;
   const names = [];
-  Object.keys(by).forEach(email => {
-    const e = by[email];
-    const body = 'Dear ' + (e.name || 'examiner') + ',\n\n' +
-      'This is a reminder to finalize your summer training evaluation forms. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
-      'Forms not finalized yet: ' + e.list.length + ' of your ' + tot[email] + ' students:\n' +
-      e.list.slice(0, 80).map(x => ' - ' + x.no + '  ' + x.first + ' ' + x.last).join('\n') + '\n\n' +
+  Object.keys(targets).forEach(email => {
+    const mine = by[email] || [], wf = waitFor[email] || [], nm = nameBy[email] || 'examiner';
+    const body = 'Dear ' + nm + ',\n\n' +
+      'This is a reminder about the summer training evaluation forms. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
+      (wf.length ? 'Waiting for YOUR approval (' + wf.length + '):\n' + wf.slice(0, 80).map(line).join('\n') + '\n\n' : '') +
+      (mine.length ? 'Your forms not confirmed yet: ' + mine.length + ' of your ' + tot[email] + ' students:\n' + mine.slice(0, 80).map(line).join('\n') + '\n\n' : '') +
       (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
-      'For each student: fill in the evaluation form, Save, print it for the signatures of at least two jury members, then click Finalize.\n';
-    try { MailApp.sendEmail(email, 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(e.name); }
+      'For each of your students: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n';
+    try { MailApp.sendEmail(email, 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(nm); }
     catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + email + ': ' + (err.message || err)); }
   });
-  audit_(who, 'REMINDER', '', JSON.stringify({ sent: sent, failed: failed, examinersPending: Object.keys(by).length }));
-  return { sent: sent, failed: failed, pending: Object.keys(by).length, examiners: names };
+  audit_(who, 'REMINDER', '', JSON.stringify({ sent: sent, failed: failed, examinersPending: Object.keys(targets).length }));
+  return { sent: sent, failed: failed, pending: Object.keys(targets).length, examiners: names };
 }
 
 /** Admin button: send the reminder right now to every examiner who is not finished. */
@@ -497,7 +580,7 @@ function exportHeaders_() {
     .concat(RATINGS.map(x => x.header))
     .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
              'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by',
-             'Finalized (signed) at', 'Finalized by']);
+             'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by']);
 }
 function exportRow_(s) {
   const blank = v => (v === '' || v === undefined ? null : v);
@@ -505,6 +588,7 @@ function exportRow_(s) {
     .concat(RATINGS.map(x => blank(s[x.k])))
     .concat([blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL),
              blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy),
+             blank(s.juryNeed), blank((s.approvals || []).map(a => (a.n || a.e) + ' (' + fmt_(a.t) + ')').join('; ')),
              blank(s.finalizedAt), blank(s.finalizedBy)]);
 }
 function exportTableOf_(students) { return { headers: exportHeaders_(), rows: students.map(exportRow_) }; }
@@ -550,7 +634,19 @@ function adminExportSheet(t) {
   return { url: ss.getUrl() };
 }
 
-/** Admin: unlock a finalized form (for example after an examiner asks to correct it). */
+/** Admin: how many approvals (the examiner's own included, 1-5) the forms of one examiner need. Forms already sent keep their number. */
+function adminSetJury(t, emailRaw, nRaw) {
+  adm_(t);
+  const email = normEmail_(emailRaw), n = Number(nRaw);
+  if (!(n >= 1 && n <= 5) || Math.floor(n) !== n) throw new Error('The number of approvals must be a whole number from 1 to 5.');
+  if (!allStudents_().some(x => x.exEmail === email)) throw new Error('This e-mail is not an examiner in the list.');
+  const m = juryMap_(); m[email] = n;
+  PropertiesService.getScriptProperties().setProperty('JURY', JSON.stringify(m));
+  audit_('admin', 'SET_JURY', '', email + ' -> ' + n);
+  return { email: email, need: n };
+}
+
+/** Admin: unlock a confirmed form, or a form waiting for approval (for example after an examiner asks to correct it). */
 function adminReopen(t, noRaw) {
   adm_(t);
   const no = normNo_(noRaw);
@@ -559,9 +655,9 @@ function adminReopen(t, noRaw) {
   try {
     const st = allStudents_().filter(x => x.no === no)[0];
     if (!st) throw new Error('Student not found.');
-    if (!st.finalized) throw new Error('This form is not finalized.');
-    sheet_('Students').getRange(st.row, C.FIN, 1, 2).setValues([['', '']]);
-    audit_('admin', 'REOPEN', no, 'was finalized ' + st.finalizedAt + ' by ' + st.finalizedBy);
+    if (!st.finalized && !st.waiting) throw new Error('This form is not confirmed and not waiting for approval.');
+    sheet_('Students').getRange(st.row, C.FIN, 1, 5).setValues([['', '', '', '', '']]);
+    audit_('admin', 'REOPEN', no, st.finalized ? 'was confirmed ' + st.finalizedAt + ' by ' + st.finalizedBy : 'approval request cancelled (' + st.approvals.length + ' of ' + st.juryNeed + ')');
     return { reopened: no };
   } finally { lock.releaseLock(); }
 }
@@ -612,6 +708,7 @@ function adminEditStudent(t, oldNoRaw, o) {
     const sh = sheet_('Students');
     const archived = st.finalized && st.exEmail !== exEmail;       // a SIGNED form never moves: it is archived as it is
     if (archived) { archiveForm_(st, 'Reassigned after signing', examiner + ' <' + exEmail + '>'); clearForm_(sh, st.row); }
+    else if (st.waiting && st.exEmail !== exEmail) sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([['', '', '']]);   // an unfinished request does not move
     sh.getRange(st.row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
     audit_('admin', 'EDIT', oldNo, JSON.stringify({ before: before, after: { no: no, first: first, last: last, email: e1, email2: e2, examiner: examiner, exEmail: exEmail } }));
     return { edited: no, examinerChanged: before.exEmail !== exEmail, hadGrades: !!st.updated && !archived, archivedSigned: archived, oldExaminer: st.examiner };
@@ -709,6 +806,7 @@ function adminImport(t, text, removeMissing, dryRun) {
 
     upd.forEach(u => { if (u.o.finalized && u.o.exEmail !== u.r.exEmail) { archiveForm_(u.o, 'Reassigned after signing (import)', u.r.examiner + ' <' + u.r.exEmail + '>'); clearForm_(sh, u.row); } });
     if (removeMissing) missing.filter(m => m.finalized).forEach(m => archiveForm_(m, 'Student removed from the list (import)', ''));
+    upd.forEach(u => { if (u.o.waiting && u.o.exEmail !== u.r.exEmail) sh.getRange(u.row, C.JURY_NEED, 1, 3).setValues([['', '', '']]); });
     upd.forEach(u => sh.getRange(u.row, 1, 1, 7).setValues([[u.r.examiner, u.r.exEmail, u.r.no, u.r.first, u.r.last, u.r.email, u.r.email2]]));
     if (add.length) {
       const start = sh.getLastRow() + 1;
