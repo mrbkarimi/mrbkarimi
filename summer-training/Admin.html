@@ -100,7 +100,7 @@
         <div><label class="f">Surname</label><input id="a_last" type="text" maxlength="80"></div>
         <div><label class="f">E-mail</label><input id="a_em" type="text" maxlength="120"></div>
         <div><label class="f">Second e-mail</label><input id="a_em2" type="text" maxlength="120"></div>
-        <div><label class="f">Examiner e-mail</label><input id="a_exem" type="text" maxlength="120" list="exList" oninput="fillExaminer()"><datalist id="exList"></datalist></div>
+        <div><label class="f">Examiner e-mail</label><input id="a_exem" type="text" maxlength="120" list="exList" oninput="fillExaminer();unconfirm()"><datalist id="exList"></datalist></div>
         <div><label class="f">Examiner name</label><input id="a_exname" type="text" maxlength="120"></div>
       </div>
       <button id="ba" onclick="addStudent()">Add student</button>
@@ -176,7 +176,7 @@ function fillExaminer(){ const v=$('a_exem').value.trim().toLowerCase(), e=D.exa
 let EDIT_NO='';
 function formData(){ return {no:$('a_no').value,first:$('a_first').value,last:$('a_last').value,email:$('a_em').value,email2:$('a_em2').value,exEmail:$('a_exem').value,examiner:$('a_exname').value}; }
 function resetAdd(){
-  EDIT_NO=''; ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value='');
+  EDIT_NO=''; CONFIRM_MOVE=false; ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value='');
   $('adTitle').textContent='Add a student'; $('ba').textContent='Add student'; $('bac').hidden=true;
   $('adHint').textContent='Adds one student to the list. To change or remove an existing student, use the Edit and Remove buttons in the "All students" table on the Overview tab.';
 }
@@ -188,8 +188,18 @@ function editStudent(b){
   $('adHint').textContent='Change anything below and click Save changes. Grades already entered stay with the student, also if you move the student to another examiner.';
   msg('admsg',''); tab('ad'); window.scrollTo(0,0);
 }
+let CONFIRM_MOVE=false;
+function unconfirm(){ if(CONFIRM_MOVE){ CONFIRM_MOVE=false; if(EDIT_NO) $('ba').textContent='Save changes'; } }
 function addStudent(){
-  const b=$('ba'), editing=!!EDIT_NO; b.disabled=true; msg('admsg',editing?'Saving...':'Adding...',true);
+  const b=$('ba'), editing=!!EDIT_NO;
+  if(editing){
+    const old=D.students.find(x=>x.no===EDIT_NO), em=$('a_exem').value.trim().toLowerCase();
+    if(old&&old.finalized&&em!==old.exEmail&&!CONFIRM_MOVE){
+      CONFIRM_MOVE=true; b.textContent='Yes: archive the signed form and move the student';
+      return msg('admsg','WARNING: this student\'s evaluation has already been confirmed (signed) by '+old.examiner+' on '+old.finalizedAt+'. If you move the student, that signed form is archived exactly as signed and the new examiner starts with a blank form. Click the button again to continue, or change the examiner back / press Cancel.');
+    }
+  }
+  b.disabled=true; msg('admsg',editing?'Saving...':'Adding...',true);
   if(editing){
     google.script.run.withSuccessHandler(r=>{ b.disabled=false; resetAdd();
         msg('admsg','Student '+r.edited+' saved.'+(r.archivedSigned?' The form signed by '+r.oldExaminer+' was archived exactly as signed (see Archived signed forms on the Overview tab). The new examiner starts with a blank form.':(r.examinerChanged&&r.hadGrades?' The new examiner now sees the grades already entered (the form was not signed yet).':'')),true); load(); })

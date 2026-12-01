@@ -33,6 +33,8 @@
   .chip.unsaved{background:#fde3e1;color:var(--err)} .chip.fin{background:#dbe7ff;color:#1f4f99}
   .finbox{margin-top:10px;padding:10px 12px;background:var(--warn);border:1px solid #f0cf94;border-radius:10px}
   .fl{display:flex;gap:8px;font-size:.88rem;align-items:flex-start;margin-bottom:6px} .fl input{margin-top:4px;width:18px;height:18px}
+  .pchip{font-size:.78rem;font-weight:700;padding:2px 10px;border-radius:20px;background:#fde3e1;color:var(--err)}
+  .priorbox{margin-top:10px;padding:10px 12px;background:#fdecea;border:1px solid #f3b4ae;border-radius:10px;font-size:.9rem}
   .lockbar{margin-top:10px;padding:8px 12px;background:#e8efff;border:1px solid #c5d6fb;border-radius:10px;font-size:.88rem}
   .body{padding:4px 14px 14px;border-top:1px solid var(--line)}
   .info{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px;margin:10px 0;font-size:.92rem}
@@ -236,8 +238,8 @@ function card(s){
   const yn=(f,l)=>'<label><span>'+l+' <i class="req">*</i></span><select data-f="'+f+'"'+dis+'>'+opts(YN,'')+'</select></label>';
   const g1=D.items.filter(x=>x.g===1), g2=D.items.filter(x=>x.g===2);
   return '<details class="stu" data-no="'+esc(s.no)+'" data-q="'+esc((s.no+' '+s.first+' '+s.last).toLowerCase())+'">'+
-   '<summary><span class="no">'+esc(s.no)+'</span><span class="nm">'+esc(s.first+' '+s.last)+'</span><span class="sm"></span><span class="chip"></span></summary>'+
-   '<div class="body"><div class="info">'+
+   '<summary><span class="no">'+esc(s.no)+'</span><span class="nm">'+esc(s.first+' '+s.last)+'</span><span class="sm"></span><span class="pchip" hidden>Confirmed before</span><span class="chip"></span></summary>'+
+   '<div class="body"><div class="priorbox" hidden></div><div class="info">'+
      '<div><b>Student number</b>'+esc(s.no)+'</div><div><b>Name</b>'+esc(s.first)+'</div><div><b>Surname</b>'+esc(s.last)+'</div>'+
      '<div><b>E-mail</b>'+esc(s.email||'-')+'</div><div><b>Second e-mail</b>'+esc(s.email2||'-')+'</div></div>'+
    '<div class="sep" style="margin:10px 0 4px;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut)">Evaluation form <i class="req">*</i> &mdash; tick one box in every row</div>'+
@@ -301,8 +303,12 @@ function paint(c, s, st){   // refresh a card from server data
   c.querySelector('.save').disabled = lock;
   c.querySelector('.fin').disabled = !(s.complete && !s.finalized && D.open); c.querySelector('.fin').hidden = !!s.finalized;
   c.querySelector('.finbox').hidden = true; c.querySelector('.fchk').checked = false;
+  c.querySelector('summary .pchip').hidden = !(s.prior&&s.prior.length);
   const lb=c.querySelector('.lockbar'); lb.hidden = !s.finalized;
-  lb.textContent = s.finalized ? 'Finalized (signed) on '+s.finalizedAt+' by '+s.finalizedBy+'. This form is locked. If it must be changed, ask the administrator to reopen it.' : '';
+  lb.textContent = s.finalized ? 'This student\'s evaluation has already been confirmed (finalized) by '+D.name+' on '+s.finalizedAt+'. The form is locked. If it must be changed, ask the administrator to reopen it.' : '';
+  const pb=c.querySelector('.priorbox'), pr=s.prior||[];
+  pb.hidden=!pr.length;
+  pb.textContent = pr.length ? 'WARNING: this student\'s evaluation has already been confirmed (signed) by '+pr.map(p=>(p.you?'you':p.examiner)+(p.at?' on '+p.at:'')).join(' and by ')+', before the student was assigned to you. That signed form is kept unchanged by the administrator. Please check with the administrator before you fill in a new form.' : '';
   c.querySelector('.sm').textContent = s.complete ? 'Total '+s.total+' · '+s.grade : '';
   c.querySelector('.prt').disabled = !s.complete;
   const stEl=c.querySelector('.saverow .st'); stEl.className='st'; stEl.textContent = st || (s.updated?'Last saved '+s.updated+' by '+s.updatedBy:'');

@@ -242,12 +242,22 @@ function getMyExaminer(t) {
 }
 
 /* ===================== examiner: students ===================== */
+/** student number -> signed forms that were archived (confirmed by an examiner the student no longer has). */
+function priorConfirmed_() {
+  const m = {};
+  archiveTable_().rows.forEach(r => {
+    const no = normNo_(r[5]);
+    (m[no] = m[no] || []).push({ examiner: String(r[3] || ''), exEmail: normEmail_(r[4]), at: String(r[r.length - 2] || r[0] || '') });
+  });
+  return m;
+}
 function getMyStudents(t) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const mine = allStudents_().filter(x => x.exEmail === email);
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
-           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), students: mine.map(pub_),
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(),
+           students: (function () { const pm = priorConfirmed_(); return mine.map(x => { const o = pub_(x); o.prior = (pm[x.no] || []).map(p => ({ examiner: p.examiner, at: p.at, you: p.exEmail === email })); return o; }); })(),
            items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })) };
 }
 
@@ -311,7 +321,9 @@ function saveStudent(t, noRaw, f) {
       if (normNo_(keys[i][2]) === no && normEmail_(keys[i][1]) === email) { row = i + 2; break; }   // only YOUR students
     }
     if (!row) throw new Error('Student not found in your list.');
-    if (sh.getRange(row, C.FIN, 1, 1).getValue()) throw new Error('This form is finalized (signed), so it can no longer be changed. Ask the administrator to reopen it.');
+    const fin = sh.getRange(row, C.FIN, 1, 1).getValue();
+    if (fin) throw new Error('WARNING: this student\'s evaluation has already been confirmed (finalized) by ' + keys[row - 2][0] + ' on ' + fmt_(fin) +
+      ', so it cannot be changed. Ask the administrator to reopen it if it must be corrected.');
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => rt[x.k])]);
@@ -331,7 +343,7 @@ function finalizeStudent(t, noRaw, confirmed) {
   try {
     const st = allStudents_().filter(x => x.no === no && x.exEmail === email)[0];
     if (!st) throw new Error('Student not found in your list.');
-    if (st.finalized) throw new Error('This form is already finalized.');
+    if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + '.');
     if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be finalized.');
     sheet_('Students').getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), email]]);
     audit_(email, 'FINALIZE', no, JSON.stringify({ total: st.total, grade: st.grade }));
