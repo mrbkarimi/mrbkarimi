@@ -141,6 +141,8 @@ function validEmail_(e) { return e.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 function validNo_(n) { return /^[A-Z0-9]{4,20}$/.test(n); }
 function safe_(v) { v = norm_(v); return /^[=+\-@]/.test(v) ? "'" + v : v; }   // formula-injection guard
 function fmt_(d) { return Utilities.formatDate(new Date(d), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'); }
+/** Google Sheets turns text like "2026-12-01 10:30" into a real date; the browser cannot receive Date objects, so turn them back into text. */
+function cell_(v) { return Object.prototype.toString.call(v) === '[object Date]' ? fmt_(v) : v; }
 function hash_(s) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s)); }
 function audit_(who, action, student, details) {
   try { sheet_('Audit').appendRow([new Date(), who, action, student || '', safe_(details || '')]); } catch (e) {}
@@ -489,7 +491,7 @@ function adminOverview(t) {
   const ash = sheet_('Archived forms'), an = ash.getLastRow();
   const archived = an > 1 ? ash.getRange(2, 1, an - 1, ARCHIVE_HEADERS().length).getValues().map(r => ({
     at: fmt_(r[0]), reason: String(r[1]), movedTo: String(r[2]), examiner: String(r[3]), no: String(r[5]), name: r[6] + ' ' + r[7],
-    total: r[3 + 7 + RATINGS.length + 2], grade: r[3 + 7 + RATINGS.length + 3], finalizedAt: r[ARCHIVE_HEADERS().length - 2]
+    total: cell_(r[3 + 7 + RATINGS.length + 2]), grade: cell_(r[3 + 7 + RATINGS.length + 3]), finalizedAt: cell_(r[ARCHIVE_HEADERS().length - 2])
   })).reverse() : [];
   return { settings: getSettings_(), round: getSettings_().round, rounds: roundsList_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
            dueText: dueText_(dueMs_(getSettings_())),
@@ -606,7 +608,7 @@ function archiveTableOf_(sh) {
   const n = sh ? sh.getLastRow() : 0, h = ARCHIVE_HEADERS();
   const rows = n > 1 ? sh.getRange(2, 1, n - 1, h.length).getValues().map(r => r.map((v, i) => {
     if (i === 0 && v) return fmt_(v);
-    return v === '' ? null : v;
+    return v === '' ? null : cell_(v);
   })) : [];
   return { headers: h, rows: rows };
 }
@@ -834,7 +836,7 @@ function roundsList_() {
   if (n < 2) return [];
   return sh.getRange(2, 1, n - 1, ROUND_HEADERS.length).getValues().map(r => ({
     at: fmt_(r[0]), name: String(r[1]), students: r[2], complete: r[3], finalized: r[4], archivedForms: r[5],
-    id: String(r[6]), url: String(r[7]), title: String(r[8]), dueDate: String(r[9])
+    id: String(r[6]), url: String(r[7]), title: String(r[8]), dueDate: String(cell_(r[9]))
   })).reverse();
 }
 

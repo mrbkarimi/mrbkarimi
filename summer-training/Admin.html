@@ -227,7 +227,13 @@ function logout(){
   $('app').hidden=true; $('login').hidden=false; $('stRows').innerHTML=''; $('txt').value='';
   msg('lmsg','You have signed out.',true); tab('ov');
 }
-function load(){ google.script.run.withSuccessHandler(d=>{ D=d; render(); }).withFailureHandler(guard(null,'lmsg')).adminOverview(T); }
+function load(){
+  google.script.run.withSuccessHandler(d=>{
+      if(!d){ return msg('rmmsg','The server sent no data. Refresh the page. If it keeps happening, tell the developer.'); }
+      try{ D=d; render(); }catch(e){ msg('rmmsg','The page could not show the data: '+e.message+'. Refresh the page.'); }
+    })
+    .withFailureHandler(e=>{ guard(null,'rmmsg')(e); }).adminOverview(T);
+}
 
 function render(){
   const s=D.settings, done=D.students.filter(x=>x.complete).length, fin=D.students.filter(x=>x.finalized).length;
