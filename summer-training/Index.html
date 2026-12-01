@@ -172,8 +172,10 @@
 <div id="sheetWrap">
   <div class="sheetbar noprint">
     <button onclick="doPrint()">Print the form</button>
+    <button class="sec" id="bPdf" onclick="savePdf()">Save as PDF</button>
     <button class="sec" onclick="closeSheet()">Back to the list</button>
-    <div class="mut" style="margin-top:8px">This is the saved evaluation form, ready for the signatures of the jury members (at least two). If the print window does not open, press Ctrl+P. Choose "Save as PDF" if you want a file.</div>
+    <div class="mut" style="margin-top:8px">This is the confirmed evaluation form, ready for the signatures of the jury members. Click <b>Print the form</b> to print it, or <b>Save as PDF</b> to download a PDF file. If the print window does not open, press Ctrl+P.</div>
+    <div class="mut" id="pdfMsg" style="margin-top:6px;font-weight:600"></div>
   </div>
   <div id="sheet"></div>
 </div>
@@ -492,10 +494,36 @@ function sheetHtml(s){
 }
 function openSheet(c){
   const s=c._s; if(!s||!s.finalized) return;
-  $('sheet').innerHTML=sheetHtml(s);
+  $('sheet').innerHTML=sheetHtml(s); SHEETNO=s.no; $('pdfMsg').textContent='';
   document.body.classList.add('sheeting'); window.scrollTo(0,0);
 }
-function closeSheet(){ document.body.classList.remove('sheeting'); }
+function closeSheet(){ document.body.classList.remove('sheeting'); $('pdfMsg').textContent=''; }
+/* ---- Save as PDF: the two helper libraries are loaded only when this button is used ---- */
+let SHEETNO='', PDFLIBS=null;
+function loadScript(src){ return new Promise((ok,fail)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>fail(new Error('could not load '+src)); document.head.appendChild(s); }); }
+function pdfLibs(){
+  if(PDFLIBS) return PDFLIBS;
+  PDFLIBS=Promise.all([
+    window.html2canvas ? 0 : loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
+    window.jspdf ? 0 : loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+  ]).catch(e=>{ PDFLIBS=null; throw e; });
+  return PDFLIBS;
+}
+async function savePdf(){
+  const b=$('bPdf'), m=$('pdfMsg'); b.disabled=true; m.textContent='Creating the PDF...';
+  try{
+    await pdfLibs();
+    const canvas=await window.html2canvas($('sheet'),{scale:2,backgroundColor:'#ffffff',useCORS:true});
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+    const pw=210, ph=297, mx=10, my=10;
+    let w=pw-2*mx, h=w*canvas.height/canvas.width;
+    if(h>ph-2*my){ h=ph-2*my; w=h*canvas.width/canvas.height; }
+    pdf.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',(pw-w)/2,my,w,h,undefined,'FAST');
+    pdf.save('Evaluation_form_'+SHEETNO+'.pdf');
+    m.textContent='PDF created: Evaluation_form_'+SHEETNO+'.pdf. If nothing was downloaded, click "Print the form" and choose "Save as PDF" in the print window.';
+  }catch(e){ m.textContent='The PDF could not be created here. Click "Print the form" and choose "Save as PDF" in the print window instead.'; }
+  b.disabled=false;
+}
 function doPrint(){ try{ window.print(); }catch(e){} }
 
 /* ---------- start ---------- */
