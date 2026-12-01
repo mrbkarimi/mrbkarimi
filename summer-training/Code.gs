@@ -489,7 +489,8 @@ function adminOverview(t) {
   return { settings: getSettings_(), round: getSettings_().round, rounds: roundsList_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
            dueText: dueText_(dueMs_(getSettings_())),
            examiners: Object.keys(ex).map(k => ex[k]), archived: archived,
-           students: st.map(s => { const o = Object.assign({}, s); delete o.row; return o; }) };
+           items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })),
+           students: (function () { const nb = nameMap_(st); return st.map(s => { const o = Object.assign({}, s); delete o.row; o.jury = juryView_(s, nb); o.needed = s.juryNeed; return o; }); })() };
 }
 
 function adminSaveSettings(t, o) {
