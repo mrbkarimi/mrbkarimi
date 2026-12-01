@@ -4,7 +4,7 @@
  * Admin page    : <web app URL>?page=admin    (password = Script Property ADMIN_PASSWORD)
  */
 const DEFAULTS = {
-  title: 'Summer training grade list (Fall 26-27)',
+  title: 'Summer training examiner and student list access (Fall 26-27)',
   open: true,            // false = examiners can look but not save
   announcement: '',
   dueDate: '',           // 'yyyy-MM-ddTHH:mm' in the script time zone; empty = no due date
@@ -163,6 +163,13 @@ function otpDigits_() {
   return ('000000' + (n % 1000000)).slice(-6);
 }
 
+/** What was typed on the sign-in page: an e-mail address, or a student number. */
+function parseId_(raw) {
+  const v = norm_(raw);
+  if (v.indexOf('@') >= 0) { const e = normEmail_(v); return validEmail_(e) ? { type: 'email', key: e, ik: e } : null; }
+  const n = normNo_(v);
+  return validNo_(n) ? { type: 'no', key: n, ik: 'no:' + n } : null;
+}
 /** 'examiner' if the e-mail is an Examiner Email, 'student' if it is a student's E-mail or Second E-mail, else ''. */
 function roleOf_(email, all) {
   let stu = false;
@@ -173,18 +180,25 @@ function roleOf_(email, all) {
   return stu ? 'student' : '';
 }
 
-/** Always answers the same way, whether or not the e-mail is on the list (no e-mail guessing). */
-function requestCode(emailRaw) {
-  const email = normEmail_(emailRaw);
-  if (!validEmail_(email)) throw new Error('Enter a valid e-mail address.');
-  const c = CacheService.getScriptCache(), cd = 'cd|' + hash_(email), hr = 'hr|' + hash_(email);
+/** Always answers the same way, whether or not the e-mail / number is on the list (no guessing).
+ *  Examiners type their e-mail. Students type a student number (code goes to the e-mail on file) or an e-mail. */
+function requestCode(idRaw) {
+  const id = parseId_(idRaw);
+  if (!id) throw new Error('Enter a valid e-mail address or student number.');
+  const c = CacheService.getScriptCache(), cd = 'cd|' + hash_(id.ik), hr = 'hr|' + hash_(id.ik);
   if (c.get(cd)) throw new Error('Please wait one minute before requesting another code.');
   const n = Number(c.get(hr) || 0);
-  if (n >= 5) throw new Error('Too many code requests for this e-mail. Try again in an hour.');
+  if (n >= 5) throw new Error('Too many code requests. Try again in an hour.');
   c.put(cd, '1', 60);
   c.put(hr, String(n + 1), 3600);
-  const s = getSettings_(), role = roleOf_(email, allStudents_());
-  let allowed = role === 'examiner' || (role === 'student' && s.studentAccess);
+  const s = getSettings_(), all = allStudents_();
+  let role = '', target = '';
+  if (id.type === 'email') { role = roleOf_(id.key, all); target = id.key; }
+  else {
+    const st = all.filter(x => x.no === id.key)[0];
+    if (st) { role = 'student'; target = normEmail_(st.email) || normEmail_(st.email2); if (!validEmail_(target)) target = ''; }
+  }
+  let allowed = !!target && (role === 'examiner' || (role === 'student' && s.studentAccess));
   if (role !== 'examiner') {
     // one shared brake for students and unknown addresses alike, so nobody can use up the daily e-mail quota
     const gk = 'g|' + Math.floor(Date.now() / 3600000), g = Number(c.get(gk) || 0);
@@ -194,9 +208,9 @@ function requestCode(emailRaw) {
   }
   if (allowed) {
     const code = otpDigits_();
-    c.put('otp|' + hash_(email), JSON.stringify({ h: hash_(code + '|' + email), att: 0, exp: Date.now() + OTP_MINUTES * 60000 }), OTP_MINUTES * 60);
+    c.put('otp|' + hash_(id.ik), JSON.stringify({ h: hash_(code + '|' + id.ik), att: 0, exp: Date.now() + OTP_MINUTES * 60000 }), OTP_MINUTES * 60);
     try {
-      MailApp.sendEmail(email, 'Summer training - your one-time code',
+      MailApp.sendEmail(target, 'Summer training - your one-time code',
         'Your one-time code is: ' + code + '\n\nIt is valid for ' + OTP_MINUTES + ' minutes and can be used once.\n' +
         'If you did not ask for it, ignore this e-mail.');
     } catch (e) { audit_('system', 'MAIL_FAILED', '', String(e.message || e)); }
@@ -204,20 +218,22 @@ function requestCode(emailRaw) {
   return { ok: true };
 }
 
-function verifyCode(emailRaw, codeRaw) {
-  const email = normEmail_(emailRaw), code = norm_(codeRaw), c = CacheService.getScriptCache();
-  const k = 'otp|' + hash_(email), bad = new Error('Invalid or expired code. Request a new one.');
-  const raw = c.get(k);
+function verifyCode(idRaw, codeRaw) {
+  const code = norm_(codeRaw), c = CacheService.getScriptCache(), bad = new Error('Invalid or expired code. Request a new one.');
+  const id = parseId_(idRaw);
+  if (!id) throw bad;
+  const k = 'otp|' + hash_(id.ik), raw = c.get(k);
   if (!raw) throw bad;
   const o = JSON.parse(raw);
   if (Date.now() > o.exp || o.att >= 5) { c.remove(k); throw bad; }
-  if (hash_(code + '|' + email) !== o.h) { o.att++; c.put(k, JSON.stringify(o), OTP_MINUTES * 60); throw bad; }
+  if (hash_(code + '|' + id.ik) !== o.h) { o.att++; c.put(k, JSON.stringify(o), OTP_MINUTES * 60); throw bad; }
   c.remove(k);                                   // one use only
-  const role = roleOf_(email, allStudents_());
+  const all = allStudents_();
+  const role = id.type === 'email' ? roleOf_(id.key, all) : (all.some(x => x.no === id.key) ? 'student' : '');
   if (!role || (role === 'student' && !getSettings_().studentAccess)) throw bad;
   const token = Utilities.getUuid();
-  c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, email, SESSION_HOURS * 3600);
-  audit_(email, role === 'examiner' ? 'LOGIN' : 'LOGIN_STUDENT', '', '');
+  c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, id.type === 'email' ? id.key : 'no:' + id.key, SESSION_HOURS * 3600);
+  audit_(id.ik, role === 'examiner' ? 'LOGIN' : 'LOGIN_STUDENT', '', '');
   return { token: token, role: role };
 }
 function ex_(t) {
@@ -234,10 +250,11 @@ function examinerLogout(t) { if (t) { const c = CacheService.getScriptCache(); c
 
 /* ===================== student: sees only who the examiner is (read-only) ===================== */
 function getMyExaminer(t) {
-  const email = stu_(t), s = getSettings_();
+  const who = stu_(t), s = getSettings_();
   if (!s.studentAccess) throw new Error('Student sign-in is switched off by the administrator.');
-  const mine = allStudents_().filter(x => normEmail_(x.email) === email || normEmail_(x.email2) === email);
-  if (!mine.length) throw new Error('This e-mail is not in the student list any more.');
+  const byNo = who.indexOf('no:') === 0;   // signed in with the student number, or with an e-mail
+  const mine = allStudents_().filter(x => byNo ? x.no === who.slice(3) : (normEmail_(x.email) === who || normEmail_(x.email2) === who));
+  if (!mine.length) throw new Error('You are not in the student list any more.');
   return { title: s.title, students: mine.map(x => ({ no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail })) };
 }
 
@@ -449,7 +466,7 @@ function sendReminders_(s, due, who) {
   Object.keys(by).forEach(email => {
     const e = by[email];
     const body = 'Dear ' + (e.name || 'examiner') + ',\n\n' +
-      'This is a reminder to finalize the grades for ' + s.title + '. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
+      'This is a reminder to finalize your summer training evaluation forms. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
       'Forms not finalized yet: ' + e.list.length + ' of your ' + tot[email] + ' students:\n' +
       e.list.slice(0, 80).map(x => ' - ' + x.no + '  ' + x.first + ' ' + x.last).join('\n') + '\n\n' +
       (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
