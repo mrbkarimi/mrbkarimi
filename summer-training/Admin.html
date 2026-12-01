@@ -56,7 +56,7 @@
           <button id="bxs" class="sec" onclick="exportSheet()">Open as Google Sheet (backup way)</button>
           <div id="xmsg" class="msg"></div>
         </div>
-        <div class="tw" style="margin-top:12px;max-height:260px"><table><thead><tr><th>Examiner</th><th>E-mail</th><th>Students</th><th>Complete</th><th>Progress</th></tr></thead><tbody id="exRows"></tbody></table></div>
+        <div class="tw" style="margin-top:12px;max-height:260px"><table><thead><tr><th>Examiner</th><th>E-mail</th><th>Students</th><th>Complete</th><th>Finalized</th><th>Progress (finalized)</th></tr></thead><tbody id="exRows"></tbody></table></div>
       </div>
       <div class="card">
         <h2>All students</h2>
@@ -66,9 +66,14 @@
           <select id="fSt" onchange="renderStudents()"><option value="all">All</option><option value="done">Complete</option><option value="todo">Not complete</option></select>
         </div>
         <div id="rmmsg" class="msg"></div>
-        <div class="tw" style="margin-top:10px"><table><thead><tr><th>Examiner</th><th>St.No.</th><th>Name</th><th>Surname</th><th>E-mail</th><th>Second e-mail</th><th>Mark 1</th><th>Mark 2</th><th>Total</th><th>Grade</th><th>Sim. %</th><th>Appl. L.</th><th>Accept. L.</th><th>Report</th><th>Logbook</th><th class="wrap">Notes</th><th>Last saved</th><th></th></tr></thead><tbody id="stRows"></tbody></table></div>
+        <div class="tw" style="margin-top:10px"><table><thead><tr><th>Examiner</th><th>St.No.</th><th>Name</th><th>Surname</th><th>E-mail</th><th>Second e-mail</th><th>Mark 1</th><th>Mark 2</th><th>Total</th><th>Grade</th><th>Sim. %</th><th>Appl. L.</th><th>Accept. L.</th><th>Report</th><th>Logbook</th><th class="wrap">Notes</th><th>Last saved</th><th>Finalized</th><th></th></tr></thead><tbody id="stRows"></tbody></table></div>
         <div class="hint" id="cnt" style="margin-top:6px"></div>
       </div>
+    </div>
+
+    <div id="p_ar" class="card">
+      <h2>Archived signed forms <span class="hint">(signed forms of students who were later moved to another examiner or removed; they are kept exactly as signed)</span></h2>
+      <div class="tw" style="max-height:260px"><table><thead><tr><th>Archived</th><th>St.No.</th><th>Name</th><th>Examiner (signed)</th><th>Total</th><th>Grade</th><th>Signed on</th><th>Reason</th><th>Moved to</th></tr></thead><tbody id="arRows"></tbody></table></div>
     </div>
 
     <div id="p_im" class="card" hidden>
@@ -130,7 +135,7 @@ const $ = id => document.getElementById(id);
 let T = '', D = null, pvKey = '';
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function msg(id,m,ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
-function tab(n){ ['ov','im','ad','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); }
+function tab(n){ ['ov','im','ad','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); $('p_ar').hidden=n!=='ov'; }
 function guard(btn,id){ return e=>{ if(btn) btn.disabled=false; const m=(e&&e.message)||'Error'; msg(id,m); if(/Session expired/.test(m)){ T=''; $('app').hidden=true; $('login').hidden=false; } }; }
 
 function login(){
@@ -146,10 +151,11 @@ function logout(){
 function load(){ google.script.run.withSuccessHandler(d=>{ D=d; render(); }).withFailureHandler(guard(null,'lmsg')).adminOverview(T); }
 
 function render(){
-  const s=D.settings, done=D.students.filter(x=>x.complete).length;
+  const s=D.settings, done=D.students.filter(x=>x.complete).length, fin=D.students.filter(x=>x.finalized).length;
   $('links').innerHTML='&middot; <a href="'+esc(D.sheetUrl)+'" target="_blank">Open database Sheet (File &gt; Download for Excel)</a>';
-  $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div><div class="stat" style="grid-column:1/-1">Due date<br><b style="font-size:1rem">'+(D.dueText?esc(D.dueText):'not set')+'</b></div>';
-  $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td><span class="bar"><i style="width:'+(e.count?e.done*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="5">No list imported yet. Use "Import list".</td></tr>';
+  $('stats').innerHTML='<div class="stat">Students<br><b>'+D.students.length+'</b></div><div class="stat">Examiners<br><b>'+D.examiners.length+'</b></div><div class="stat">Complete<br><b>'+done+'</b> / '+D.students.length+'</div><div class="stat">Finalized (signed)<br><b>'+fin+'</b> / '+D.students.length+'</div><div class="stat">Grade entry<br><b>'+(s.open?'Open':'Locked')+'</b></div><div class="stat" style="grid-column:1/-1">Due date<br><b style="font-size:1rem">'+(D.dueText?esc(D.dueText):'not set')+'</b></div>';
+  $('exRows').innerHTML=D.examiners.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.email)+'</td><td>'+e.count+'</td><td>'+e.done+'</td><td>'+e.final+'</td><td><span class="bar"><i style="width:'+(e.count?e.final*100/e.count:0)+'%"></i></span></td></tr>').join('')||'<tr><td colspan="6">No list imported yet. Use "Import list".</td></tr>';
+  $('arRows').innerHTML=D.archived.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.examiner)+'</td><td>'+esc(x.total)+'</td><td>'+esc(x.grade)+'</td><td>'+esc(x.finalizedAt)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.movedTo)+'</td></tr>').join('')||'<tr><td colspan="9">None.</td></tr>';
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
@@ -161,7 +167,7 @@ function renderStudents(){
   const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
     (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
-  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td style="white-space:nowrap"><button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="18">No students.</td></tr>';
+  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.finalized?esc(s.finalizedAt):'-')+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">Reopen</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="19">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }
 
@@ -186,7 +192,7 @@ function addStudent(){
   const b=$('ba'), editing=!!EDIT_NO; b.disabled=true; msg('admsg',editing?'Saving...':'Adding...',true);
   if(editing){
     google.script.run.withSuccessHandler(r=>{ b.disabled=false; resetAdd();
-        msg('admsg','Student '+r.edited+' saved.'+(r.examinerChanged&&r.hadGrades?' The new examiner now sees the grades already entered.':''),true); load(); })
+        msg('admsg','Student '+r.edited+' saved.'+(r.archivedSigned?' The form signed by '+r.oldExaminer+' was archived exactly as signed (see Archived signed forms on the Overview tab). The new examiner starts with a blank form.':(r.examinerChanged&&r.hadGrades?' The new examiner now sees the grades already entered (the form was not signed yet).':'')),true); load(); })
       .withFailureHandler(guard(b,'admsg')).adminEditStudent(T,EDIT_NO,formData());
     return;
   }
@@ -194,10 +200,16 @@ function addStudent(){
       ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value=''); load(); })
     .withFailureHandler(guard(b,'admsg')).adminAddStudent(T,formData());
 }
+function reopenStudent(b){
+  if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Sure? Unlocks'; return; }
+  b.disabled=true;
+  google.script.run.withSuccessHandler(r=>{ msg('rmmsg','Form of '+r.reopened+' reopened: the examiner can change it again.',true); load(); })
+    .withFailureHandler(guard(b,'rmmsg')).adminReopen(T,b.dataset.no);
+}
 function removeStudent(b){
   if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent=b.dataset.g?'Sure? Deletes grades':'Sure?'; return; }
   b.disabled=true;
-  google.script.run.withSuccessHandler(r=>{ msg('rmmsg','Student '+r.removed+' removed'+(r.hadGrades?' (a copy of the entered grades is kept in the Audit tab of the Sheet)':'')+'.',true); load(); })
+  google.script.run.withSuccessHandler(r=>{ msg('rmmsg','Student '+r.removed+' removed'+(r.archivedSigned?' (the signed form was archived)':(r.hadGrades?' (a copy of the entered grades is kept in the Audit tab of the Sheet)':''))+'.',true); load(); })
     .withFailureHandler(guard(b,'rmmsg')).adminRemoveStudent(T,b.dataset.no);
 }
 
@@ -221,7 +233,9 @@ function summaryHtml(r){
   h+='<br>Examiners: '+r.examiners.map(e=>esc(e.name)+' ('+e.count+')').join(', ');
   if(r.removing) h+='<br><span class="bad">'+r.removing+' student(s) will be DELETED'+(r.missingWithGrades?', '+r.missingWithGrades+' of them with grades already entered':'')+'.</span>';
   else if(r.missing) h+='<br>The '+r.missing+' missing student(s) will be kept (tick the delete box if you want them removed).';
-  if(r.reassignedWithGrades.length) h+='<br><span class="bad">Moved to another examiner although grades exist:</span> '+r.reassignedWithGrades.map(esc).join('; ');
+  if(r.signedArchivedCount) h+='<br><span class="bad">'+r.signedArchivedCount+' SIGNED form(s) will be archived untouched and the new examiner starts blank:</span> '+r.signedArchived.map(esc).join('; ');
+  if(r.removing&&r.missingSigned) h+='<br><span class="bad">'+r.missingSigned+' of the students to be deleted have a signed form; those forms are archived first.</span>';
+  if(r.reassignedWithGrades.length) h+='<br><span class="bad">Moved to another examiner (form not signed yet, grades move with the student):</span> '+r.reassignedWithGrades.map(esc).join('; ');
   if(r.warnings.length) h+='<br><span class="bad">Warnings ('+r.warnings.length+'):</span><br>'+r.warnings.slice(0,30).map(esc).join('<br>');
   return h;
 }
@@ -266,9 +280,10 @@ function downloadXlsx(){
       try{
         const ws=XLSX.utils.aoa_to_sheet([t.headers].concat(t.rows));
         ws['!cols']=t.headers.map((h,i)=>({wch:Math.min(45,Math.max(10,h.length,...t.rows.map(r=>String(r[i]==null?'':r[i]).length)))}));
-        const ws2=XLSX.utils.aoa_to_sheet([['Examiner','Examiner Email','Students','Complete']].concat(t.examiners));
-        ws2['!cols']=[{wch:28},{wch:30},{wch:10},{wch:10}];
+        const ws2=XLSX.utils.aoa_to_sheet([['Examiner','Examiner Email','Students','Complete','Finalized (signed)']].concat(t.examiners));
+        ws2['!cols']=[{wch:28},{wch:30},{wch:10},{wch:10},{wch:18}];
         const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Grades'); XLSX.utils.book_append_sheet(wb,ws2,'Examiners');
+        if(t.archive&&t.archive.rows.length){ const ws3=XLSX.utils.aoa_to_sheet([t.archive.headers].concat(t.archive.rows)); ws3['!cols']=t.archive.headers.map((h,i)=>({wch:Math.min(45,Math.max(10,h.length))})); XLSX.utils.book_append_sheet(wb,ws3,'Archived signed forms'); }
         XLSX.writeFile(wb,'Summer_training_grades_'+t.stamp+'.xlsx');
         msg('xmsg','Download started ('+t.rows.length+' students). If nothing downloads, use "Open as Google Sheet".',true);
       }catch(e){ msg('xmsg','Could not build the file. Use "Open as Google Sheet" instead.'); } })

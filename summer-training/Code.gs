@@ -36,12 +36,12 @@ const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
 const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, EMAIL2: 7,
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
-            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20 };   // R1..R1+10 = the 11 ratings
-const NCOLS = 30;
+            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32 };   // R1..R1+10 = the 11 ratings
+const NCOLS = 32;
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
-  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)'];
+  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by'];
 
 /* ===================== web entry ===================== */
 function doGet(e) {
@@ -84,6 +84,7 @@ function windowState_(s) {
   if (s.lockAfterDue && d !== null && Date.now() > d) return { open: false, reason: 'The due date has passed, so grade entry is closed. Contact the administrator.' };
   return { open: true, reason: '' };
 }
+function ARCHIVE_HEADERS() { return ['Archived at', 'Reason', 'Moved to'].concat(exportHeaders_()); }
 let _ss = null;
 function db_() {
   if (_ss) return _ss;
@@ -93,6 +94,7 @@ function db_() {
   if (!ss) { ss = SpreadsheetApp.create(DB_NAME); p.setProperty('DB_ID', ss.getId()); ss.getSheets()[0].setName('Students'); }
   ensureColumns_(initSheet_(ss, 'Students', STUDENT_HEADERS));
   initSheet_(ss, 'Audit', ['Time', 'Who', 'Action', 'Student', 'Details']);
+  initSheet_(ss, 'Archived forms', ARCHIVE_HEADERS());
   return (_ss = ss);
 }
 function initSheet_(ss, name, headers) {
@@ -141,6 +143,7 @@ function rowToStudent_(r, row) {
     appL: norm_(r[12]), accL: norm_(r[13]), report: norm_(r[14]), logbook: norm_(r[15]), notes: norm_(r[16]),
     updated: r[17] ? fmt_(r[17]) : '', updatedBy: norm_(r[18]) };
   RATINGS.forEach((x, i) => { s[x.k] = r[19 + i] === undefined ? '' : r[19 + i]; });
+  s.finalized = !!r[30]; s.finalizedAt = r[30] ? fmt_(r[30]) : ''; s.finalizedBy = norm_(r[31]);
   s.complete = RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook;
   return s;
@@ -308,6 +311,7 @@ function saveStudent(t, noRaw, f) {
       if (normNo_(keys[i][2]) === no && normEmail_(keys[i][1]) === email) { row = i + 2; break; }   // only YOUR students
     }
     if (!row) throw new Error('Student not found in your list.');
+    if (sh.getRange(row, C.FIN, 1, 1).getValue()) throw new Error('This form is finalized (signed), so it can no longer be changed. Ask the administrator to reopen it.');
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => rt[x.k])]);
@@ -315,6 +319,32 @@ function saveStudent(t, noRaw, f) {
     return pub_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row));
   } finally { lock.releaseLock(); }
 }
+
+/** Examiner: lock a completed form after the jury has signed the printout. */
+function finalizeStudent(t, noRaw, confirmed) {
+  const email = ex_(t), s = getSettings_(), w = windowState_(s);
+  if (!w.open) throw new Error(w.reason);
+  if (confirmed !== true) throw new Error('Tick the box to confirm that the form has been signed by at least two jury members.');
+  const no = normNo_(noRaw);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const st = allStudents_().filter(x => x.no === no && x.exEmail === email)[0];
+    if (!st) throw new Error('Student not found in your list.');
+    if (st.finalized) throw new Error('This form is already finalized.');
+    if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be finalized.');
+    sheet_('Students').getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), email]]);
+    audit_(email, 'FINALIZE', no, JSON.stringify({ total: st.total, grade: st.grade }));
+    return pub_(rowToStudent_(sheet_('Students').getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row));
+  } finally { lock.releaseLock(); }
+}
+
+/** Keeps a signed form untouched in the 'Archived forms' tab. */
+function archiveForm_(st, reason, movedTo) {
+  sheet_('Archived forms').appendRow([new Date(), reason, movedTo || ''].concat(exportRow_(st)).map(v => v === null ? '' : v));
+  audit_('admin', 'ARCHIVE', st.no, reason + ' | examiner ' + st.exEmail);
+}
+function clearForm_(sh, row) { sh.getRange(row, C.MARK1, 1, NCOLS - C.MARK1 + 1).setValues([new Array(NCOLS - C.MARK1 + 1).fill('')]); }
 
 /* ===================== admin ===================== */
 function adminLogin(pw) {
@@ -335,12 +365,18 @@ function adminOverview(t) {
   adm_(t);
   const st = allStudents_(), ex = {};
   st.forEach(s => {
-    const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0 };
-    e.count++; if (s.complete) e.done++;
+    const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0, final: 0 };
+    e.count++; if (s.complete) e.done++; if (s.finalized) e.final++;
   });
+  const ash = sheet_('Archived forms'), an = ash.getLastRow();
+  const archived = an > 1 ? ash.getRange(2, 1, an - 1, ARCHIVE_HEADERS().length).getValues().map(r => ({
+    at: fmt_(r[0]), reason: String(r[1]), movedTo: String(r[2]), examiner: String(r[3]), no: String(r[5]), name: r[6] + ' ' + r[7],
+    total: r[3 + 7 + RATINGS.length + 2], grade: r[3 + 7 + RATINGS.length + 3], finalizedAt: r[ARCHIVE_HEADERS().length - 2]
+  })).reverse() : [];
   return { settings: getSettings_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
            dueText: dueText_(dueMs_(getSettings_())),
-           examiners: Object.keys(ex).map(k => ex[k]), students: st.map(s => { const o = Object.assign({}, s); delete o.row; return o; }) };
+           examiners: Object.keys(ex).map(k => ex[k]), archived: archived,
+           students: st.map(s => { const o = Object.assign({}, s); delete o.row; return o; }) };
 }
 
 function adminSaveSettings(t, o) {
@@ -394,7 +430,7 @@ function sendReminders_(s, due, who) {
   const tot = {}, by = {};
   allStudents_().forEach(x => {
     tot[x.exEmail] = (tot[x.exEmail] || 0) + 1;
-    if (!x.complete) (by[x.exEmail] = by[x.exEmail] || { name: x.examiner, list: [] }).list.push(x);
+    if (!x.finalized) (by[x.exEmail] = by[x.exEmail] || { name: x.examiner, list: [] }).list.push(x);
   });
   let sent = 0, failed = 0;
   const names = [];
@@ -402,10 +438,10 @@ function sendReminders_(s, due, who) {
     const e = by[email];
     const body = 'Dear ' + (e.name || 'examiner') + ',\n\n' +
       'This is a reminder to finalize the grades for ' + s.title + '. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
-      'Not finalized yet: ' + e.list.length + ' of your ' + tot[email] + ' students:\n' +
+      'Forms not finalized yet: ' + e.list.length + ' of your ' + tot[email] + ' students:\n' +
       e.list.slice(0, 80).map(x => ' - ' + x.no + '  ' + x.first + ' ' + x.last).join('\n') + '\n\n' +
       (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
-      'A student is saved only when all fields except Notes are filled in.\n';
+      'For each student: fill in the evaluation form, Save, print it for the signatures of at least two jury members, then click Finalize.\n';
     try { MailApp.sendEmail(email, 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(e.name); }
     catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + email + ': ' + (err.message || err)); }
   });
@@ -421,24 +457,36 @@ function adminSendReminders(t) {
 }
 
 /* ===================== Excel export ===================== */
-function exportTable_() {
-  const headers = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail']
+function exportHeaders_() {
+  return ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail']
     .concat(RATINGS.map(x => x.header))
     .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
-             'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by']);
+             'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by',
+             'Finalized (signed) at', 'Finalized by']);
+}
+function exportRow_(s) {
   const blank = v => (v === '' || v === undefined ? null : v);
-  const rows = allStudents_().map(s => [s.examiner, s.exEmail, /^\d+$/.test(s.no) ? Number(s.no) : s.no, s.first, s.last, s.email, s.email2]
+  return [s.examiner, s.exEmail, /^\d+$/.test(s.no) ? Number(s.no) : s.no, s.first, s.last, s.email, s.email2]
     .concat(RATINGS.map(x => blank(s[x.k])))
     .concat([blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL),
-             blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy)]));
-  return { headers: headers, rows: rows };
+             blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy),
+             blank(s.finalizedAt), blank(s.finalizedBy)]);
+}
+function exportTable_() { return { headers: exportHeaders_(), rows: allStudents_().map(exportRow_) }; }
+function archiveTable_() {
+  const sh = sheet_('Archived forms'), n = sh.getLastRow(), h = ARCHIVE_HEADERS();
+  const rows = n > 1 ? sh.getRange(2, 1, n - 1, h.length).getValues().map(r => r.map((v, i) => {
+    if (i === 0 && v) return fmt_(v);
+    return v === '' ? null : v;
+  })) : [];
+  return { headers: h, rows: rows };
 }
 /** The browser builds the .xlsx from this. */
 function adminExportData(t) {
   adm_(t);
   const tb = exportTable_(), ex = {};
-  allStudents_().forEach(s => { const e = ex[s.exEmail] = ex[s.exEmail] || [s.examiner, s.exEmail, 0, 0]; e[2]++; if (s.complete) e[3]++; });
-  return { headers: tb.headers, rows: tb.rows, examiners: Object.keys(ex).map(k => ex[k]),
+  allStudents_().forEach(s => { const e = ex[s.exEmail] = ex[s.exEmail] || [s.examiner, s.exEmail, 0, 0, 0]; e[2]++; if (s.complete) e[3]++; if (s.finalized) e[4]++; });
+  return { headers: tb.headers, rows: tb.rows, examiners: Object.keys(ex).map(k => ex[k]), archive: archiveTable_(),
            stamp: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') };
 }
 /** Backup way: a fresh Google Sheet with the same table (open it, then File > Download > Microsoft Excel). */
@@ -451,8 +499,31 @@ function adminExportSheet(t) {
   sh.getRange(1, 1, 1, tb.headers.length).setValues([tb.headers]).setFontWeight('bold').setBackground('#e8eefc');
   if (tb.rows.length) sh.getRange(2, 1, tb.rows.length, tb.headers.length).setValues(tb.rows.map(r => r.map(v => v === null ? '' : v)));
   sh.setFrozenRows(1);
+  const ar = archiveTable_();
+  if (ar.rows.length) {
+    const sh2 = ss.insertSheet('Archived forms');
+    sh2.getRange(1, 1, 1, ar.headers.length).setValues([ar.headers]).setFontWeight('bold').setBackground('#e8eefc');
+    sh2.getRange(2, 1, ar.rows.length, ar.headers.length).setValues(ar.rows.map(r => r.map(v => v === null ? '' : v)));
+    sh2.setFrozenRows(1);
+  }
   audit_('admin', 'EXPORT', '', ss.getUrl());
   return { url: ss.getUrl() };
+}
+
+/** Admin: unlock a finalized form (for example after an examiner asks to correct it). */
+function adminReopen(t, noRaw) {
+  adm_(t);
+  const no = normNo_(noRaw);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const st = allStudents_().filter(x => x.no === no)[0];
+    if (!st) throw new Error('Student not found.');
+    if (!st.finalized) throw new Error('This form is not finalized.');
+    sheet_('Students').getRange(st.row, C.FIN, 1, 2).setValues([['', '']]);
+    audit_('admin', 'REOPEN', no, 'was finalized ' + st.finalizedAt + ' by ' + st.finalizedBy);
+    return { reopened: no };
+  } finally { lock.releaseLock(); }
 }
 
 /** Admin: add one student to the list. */
@@ -498,9 +569,12 @@ function adminEditStudent(t, oldNoRaw, o) {
     if (!st) throw new Error('Student not found.');
     if (no !== oldNo && all.some(x => x.no === no)) throw new Error('Student number ' + no + ' already belongs to another student.');
     const before = { no: st.no, first: st.first, last: st.last, email: st.email, email2: st.email2, examiner: st.examiner, exEmail: st.exEmail };
-    sheet_('Students').getRange(st.row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
+    const sh = sheet_('Students');
+    const archived = st.finalized && st.exEmail !== exEmail;       // a SIGNED form never moves: it is archived as it is
+    if (archived) { archiveForm_(st, 'Reassigned after signing', examiner + ' <' + exEmail + '>'); clearForm_(sh, st.row); }
+    sh.getRange(st.row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
     audit_('admin', 'EDIT', oldNo, JSON.stringify({ before: before, after: { no: no, first: first, last: last, email: e1, email2: e2, examiner: examiner, exEmail: exEmail } }));
-    return { edited: no, examinerChanged: before.exEmail !== exEmail, hadGrades: !!st.updated };
+    return { edited: no, examinerChanged: before.exEmail !== exEmail, hadGrades: !!st.updated && !archived, archivedSigned: archived, oldExaminer: st.examiner };
   } finally { lock.releaseLock(); }
 }
 
@@ -514,10 +588,11 @@ function adminRemoveStudent(t, noRaw) {
     const st = allStudents_().filter(x => x.no === no)[0];
     if (!st) throw new Error('Student not found.');
     const had = !!st.updated;
+    if (st.finalized) archiveForm_(st, 'Student removed from the list', '');
     audit_('admin', 'REMOVE', no, JSON.stringify({ name: st.first + ' ' + st.last, examiner: st.exEmail, ratings: RATINGS.map(x => st[x.k]).join(''),
       mark1: st.mark1, mark2: st.mark2, total: st.total, grade: st.grade, sim: st.sim, appL: st.appL, accL: st.accL, report: st.report, logbook: st.logbook, notes: st.notes }));
     sheet_('Students').deleteRow(st.row);
-    return { removed: no, hadGrades: had };
+    return { removed: no, hadGrades: had, archivedSigned: st.finalized };
   } finally { lock.releaseLock(); }
 }
 
@@ -573,23 +648,27 @@ function adminImport(t, text, removeMissing, dryRun) {
     const existing = allStudents_(), byNo = {};
     existing.forEach(s => byNo[s.no] = s);
     const inFile = {}; p.rows.forEach(r => inFile[r.no] = true);
-    const add = [], upd = [], reassigned = [];
+    const add = [], upd = [], reassigned = [], signed = [];
     let same = 0;
     p.rows.forEach(r => {
       const o = byNo[r.no];
       if (!o) return add.push(r);
       const changed = o.examiner !== r.examiner || o.exEmail !== r.exEmail || o.first !== r.first || o.last !== r.last || o.email !== r.email || o.email2 !== r.email2;
       if (!changed) return same++;
-      upd.push({ r: r, row: o.row });
-      if (o.exEmail !== r.exEmail && (o.updated || o.mark1 !== '' || o.grade)) reassigned.push(r.no + ' (' + o.examiner + ' -> ' + r.examiner + ')');
+      upd.push({ r: r, row: o.row, o: o });
+      if (o.exEmail !== r.exEmail && o.finalized) signed.push(r.no + ' (' + o.examiner + ' -> ' + r.examiner + ')');
+      else if (o.exEmail !== r.exEmail && (o.updated || o.mark1 !== '' || o.grade)) reassigned.push(r.no + ' (' + o.examiner + ' -> ' + r.examiner + ')');
     });
     const missing = existing.filter(s => !inFile[s.no]);
     const ex = {}; p.rows.forEach(r => { const e = ex[r.exEmail] = ex[r.exEmail] || { name: r.examiner, email: r.exEmail, count: 0 }; e.count++; });
     const res = { total: p.rows.length, added: add.length, updated: upd.length, unchanged: same, missing: missing.length,
                   removing: removeMissing ? missing.length : 0, missingWithGrades: missing.filter(s => s.updated || s.mark1 !== '' || s.grade).length,
-                  reassignedWithGrades: reassigned.slice(0, 20), examiners: Object.keys(ex).map(k => ex[k]), warnings: p.warnings, done: false };
+                  reassignedWithGrades: reassigned.slice(0, 20), signedArchived: signed.slice(0, 20), signedArchivedCount: signed.length,
+                  missingSigned: missing.filter(s => s.finalized).length, examiners: Object.keys(ex).map(k => ex[k]), warnings: p.warnings, done: false };
     if (dryRun) return res;
 
+    upd.forEach(u => { if (u.o.finalized && u.o.exEmail !== u.r.exEmail) { archiveForm_(u.o, 'Reassigned after signing (import)', u.r.examiner + ' <' + u.r.exEmail + '>'); clearForm_(sh, u.row); } });
+    if (removeMissing) missing.filter(m => m.finalized).forEach(m => archiveForm_(m, 'Student removed from the list (import)', ''));
     upd.forEach(u => sh.getRange(u.row, 1, 1, 7).setValues([[u.r.examiner, u.r.exEmail, u.r.no, u.r.first, u.r.last, u.r.email, u.r.email2]]));
     if (add.length) {
       const start = sh.getLastRow() + 1;
