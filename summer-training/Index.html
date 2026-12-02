@@ -137,7 +137,7 @@
       </div>
       <div id="stuNote" style="margin-top:12px"></div>
       <div id="stuList" style="margin-top:12px"></div>
-      <div class="mut" style="margin-top:12px">This page shows who your examiner is and when to contact them.</div>
+      <div class="mut" id="stuFoot" style="margin-top:12px">This page shows who your examiner is and when to contact them.</div>
     </div>
   </div>
 
@@ -222,7 +222,40 @@ function signOut(){
   const t=T; T=''; D=null; store.del('st_tok'); store.del('st_role'); if(t) run().examinerLogout(t);
   $('list').innerHTML=''; $('em').value=''; msg('m1','You have signed out.',true); show('pLogin');
 }
-let STU={};
+let STU={}, REPMSG={};
+/* ---------- student: send the report (PDF) to the allocated examiner by e-mail ---------- */
+function repBox(x,d){
+  if(!d.reportsOn) return '';
+  const r=x.report||{}, id=esc(x.no);
+  let h='<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><div class="mut">Your report (PDF)</div>';
+  h+='<div style="margin-top:4px">'+(r.sends?'Sent <b>'+esc(r.sends)+'</b> time'+(r.sends>1?'s':'')+'. Last: '+esc(r.last)+' ('+esc(r.lastFile)+').':'Not sent yet.')+'</div>';
+  if(d.reportDueText) h+='<div style="margin-top:4px"><b>Send your report before:</b> '+esc(d.reportDueText)+'</div>';
+  if(r.open){
+    h+='<div class="mut" style="margin:6px 0">Save your report as a PDF (maximum '+esc(d.reportMaxMB)+' MB). It is e-mailed to your examiner only, and you get a confirmation e-mail. You can send it up to '+esc(d.reportMaxSends)+' times ('+esc(r.left)+' left). Your examiner may reply to you by e-mail with comments.</div>'+
+       '<input type="file" id="rf_'+id+'" accept="application/pdf,.pdf">'+
+       '<button id="rb_'+id+'" data-no="'+id+'" onclick="sendRep(this)">Send report to my examiner</button>';
+  } else if(r.reason){ h+='<div class="mut" style="margin-top:6px">'+esc(r.reason)+'</div>'; }
+  h+='<div class="msg'+(REPMSG[x.no]?(REPMSG[x.no].ok?' ok':' err'):'')+'" id="rm_'+id+'">'+esc(REPMSG[x.no]?REPMSG[x.no].t:'')+'</div></div>';
+  return h;
+}
+function repMsg(no,t,ok){ REPMSG[no]={t:t,ok:!!ok}; const e=$('rm_'+no); if(e){ e.textContent=t; e.className='msg '+(ok?'ok':'err'); } }
+function sendRep(b){
+  const no=b.dataset.no, f=$('rf_'+no).files[0], max=(STU.reportMaxMB||10)*1024*1024;
+  if(!f) return repMsg(no,'Choose your report (PDF) first.');
+  if(!/\.pdf$/i.test(f.name)) return repMsg(no,'Only PDF files can be sent. Save your report as a PDF first.');
+  if(f.size>max) return repMsg(no,'The file is too large ('+(f.size/1048576).toFixed(1)+' MB). The limit is '+STU.reportMaxMB+' MB.');
+  if(f.size<100) return repMsg(no,'The file looks empty.');
+  b.disabled=true; repMsg(no,'Sending... please wait, large files take a little while. Do not close this page.',true);
+  const rd=new FileReader();
+  rd.onerror=()=>{ b.disabled=false; repMsg(no,'The file could not be read. Choose it again.'); };
+  rd.onload=()=>{
+    const s=String(rd.result), data=s.slice(s.indexOf(',')+1);
+    run().withSuccessHandler(r=>{ REPMSG[no]={t:'Sent to '+r.examiner+' ('+r.kb+' KB).'+(r.confirmed?' A confirmation e-mail was sent to you.':'')+(r.left?' You can send a corrected version '+r.left+' more time'+(r.left>1?'s':'')+'.':' You have used all your sends.'),ok:true}; loadStudent(true); })
+      .withFailureHandler(e=>{ b.disabled=false; if(/Session expired/.test(e.message)){ T=''; store.del('st_tok'); store.del('st_role'); show('pLogin'); msg('m1',e.message); } else repMsg(no,e.message); })
+      .sendReport(T,no,f.name,data);
+  };
+  rd.readAsDataURL(f);
+}
 function stuTick(){
   const c=$('stuCnt'); if(!c||!STU.contactDueMs) return;
   const left=STU.contactDueMs-(Date.now()+SKEW);
@@ -241,7 +274,8 @@ function loadStudent(quiet){
       $('stuList').innerHTML=d.students.map(x=>'<div style="border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px">'+
         '<div class="mut">Student</div><div><b>'+esc(x.no)+'</b> &nbsp; '+esc(x.first+' '+x.last)+'</div>'+
         '<div class="mut" style="margin-top:10px">Your examiner</div><div style="font-size:1.1rem"><b>'+esc(x.examiner)+'</b></div>'+
-        '<div><a href="mailto:'+esc(x.examinerEmail)+'?subject='+encodeURIComponent('Summer training - interview day - '+x.no+' '+x.first+' '+x.last)+'">'+esc(x.examinerEmail)+'</a></div></div>').join('');
+        '<div><a href="mailto:'+esc(x.examinerEmail)+'?subject='+encodeURIComponent('Summer training - interview day - '+x.no+' '+x.first+' '+x.last)+'">'+esc(x.examinerEmail)+'</a></div>'+repBox(x,d)+'</div>').join('');
+      $('stuFoot').textContent = d.reportsOn ? 'This page shows who your examiner is, when to contact them, and lets you send your report to your examiner.' : 'This page shows who your examiner is and when to contact them.';
       show('pStu'); stuTick(); })
     .withFailureHandler(e=>{ T=''; store.del('st_tok'); store.del('st_role'); show('pLogin'); if(!quiet) msg('m1',e.message); }).getMyExaminer(T);
 }

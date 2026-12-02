@@ -15,8 +15,13 @@ const DEFAULTS = {
   round: 'Fall 26-27',   // name of the CURRENT round; each finished round is archived under its own name
   defaultJury: 2,        // approvals needed to confirm a form, INCLUDING the examiner's own (1-5); the admin can set it per examiner
   studentNote: 'Please contact your examiner by e-mail to arrange the day and time of your interview and to get any other information about your summer training evaluation.',
-  contactDue: ''         // optional: last day/time for students to contact their examiner ('yyyy-MM-ddTHH:mm')
+  contactDue: '',        // optional: last day/time for students to contact their examiner ('yyyy-MM-ddTHH:mm')
+  reports: true,         // students may e-mail their report (PDF) to their examiner from the student page
+  reportDue: ''          // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
 };
+const REPORT_MAX_MB = 10;            // largest report (PDF) a student can send
+const REPORT_MAX_SENDS = 3;          // how many times one student can send a report per round (a corrected version counts too)
+const REPORT_HEADERS = ['Sent at', 'St.No.', 'Student', 'Examiner', 'Examiner e-mail', 'File', 'Size (KB)', 'Confirmation to student'];
 const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
@@ -103,6 +108,7 @@ function db_() {
   initSheet_(ss, 'Audit', ['Time', 'Who', 'Action', 'Student', 'Details']);
   initSheet_(ss, 'Archived forms', ARCHIVE_HEADERS());
   initSheet_(ss, 'Rounds', ROUND_HEADERS);
+  initSheet_(ss, 'Reports', REPORT_HEADERS);
   return (_ss = ss);
 }
 function initSheet_(ss, name, headers) {
@@ -288,9 +294,96 @@ function getMyExaminer(t) {
   const byNo = who.indexOf('no:') === 0;   // signed in with the student number, or with an e-mail
   const mine = allStudents_().filter(x => byNo ? x.no === who.slice(3) : (normEmail_(x.email) === who || normEmail_(x.email2) === who));
   if (!mine.length) throw new Error('You are not in the student list any more.');
-  const cd = localMs_(s.contactDue);
+  const cd = localMs_(s.contactDue), log = reportLog_();
   return { title: s.title, note: s.studentNote, contactDueMs: cd, contactDueText: dueText_(cd), serverNow: Date.now(),
-           students: mine.map(x => ({ no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail })) };
+           reportsOn: !!s.reports, reportDueText: dueText_(localMs_(s.reportDue)), reportMaxMB: REPORT_MAX_MB, reportMaxSends: REPORT_MAX_SENDS,
+           students: mine.map(x => {
+             const info = reportInfo_(x.no, log), st = reportState_(s, x, info);
+             return { no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail,
+                      report: { sends: info.sends, last: info.last, lastFile: info.lastFile, left: Math.max(0, REPORT_MAX_SENDS - info.sends), open: st.open, reason: st.reason } };
+           }) };
+}
+
+/* ===================== student: e-mail the report (PDF) to the allocated examiner ===================== */
+function reportLog_() {
+  const sh = sheet_('Reports'), n = sh ? sh.getLastRow() : 0;
+  if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, REPORT_HEADERS.length).getValues().map(r => ({ at: String(cell_(r[0])), no: normNo_(r[1]), file: String(r[5]) }));
+}
+function reportInfo_(no, log) {
+  const mine = log.filter(x => x.no === no), last = mine[mine.length - 1];
+  return { sends: mine.length, last: last ? last.at : '', lastFile: last ? last.file : '' };
+}
+/** Can this student send a report right now? (reason is shown to the student) */
+function reportState_(s, st, info) {
+  if (!s.reports) return { open: false, reason: 'Sending reports is switched off by the administrator.' };
+  const rd = localMs_(s.reportDue);
+  if (rd !== null && Date.now() > rd) return { open: false, reason: 'The last day to send the report has passed. Please contact your examiner.' };
+  if (st.finalized) return { open: false, reason: 'Your evaluation has already been confirmed, so no more reports can be sent.' };
+  if (!validEmail_(st.exEmail)) return { open: false, reason: 'Your examiner has no valid e-mail address in the list. Please contact the administrator.' };
+  if (info.sends >= REPORT_MAX_SENDS) return { open: false, reason: 'You have used all ' + REPORT_MAX_SENDS + ' sends. Please contact your examiner if you need to send another version.' };
+  return { open: true, reason: '' };
+}
+function cleanFile_(raw) {
+  let n = norm_(raw).replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '');
+  if (!/\.pdf$/i.test(n)) throw new Error('Only PDF files can be sent. Save your report as a PDF and choose it again.');
+  if (n.length <= 4) n = 'report.pdf';
+  return n.length > 100 ? n.slice(0, 96) + '.pdf' : n;
+}
+/** The student sends the report; the server checks it and e-mails it (as an attachment) to the student's own examiner only.
+ *  Reply-To is the student, so the examiner's reply (comments) goes straight to the student. Nothing is stored except a log line. */
+function sendReport(t, noRaw, fileRaw, b64) {
+  const who = stu_(t), s = getSettings_();
+  if (!s.studentAccess) throw new Error('Student sign-in is switched off by the administrator.');
+  const no = normNo_(noRaw), byNo = who.indexOf('no:') === 0;
+  const st = allStudents_().filter(x => x.no === no && (byNo ? x.no === who.slice(3) : (normEmail_(x.email) === who || normEmail_(x.email2) === who)))[0];
+  if (!st) throw new Error('This student number is not yours.');
+  const fname = cleanFile_(fileRaw);
+  const data = String(b64 || '').replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
+  if (!data) throw new Error('Choose your report (PDF) first.');
+  const maxBytes = REPORT_MAX_MB * 1024 * 1024;
+  if (data.length > Math.ceil(maxBytes / 3) * 4 + 8) throw new Error('The file is too large. The limit is ' + REPORT_MAX_MB + ' MB.');
+  let bytes;
+  try { bytes = Utilities.base64Decode(data); } catch (e) { throw new Error('The file could not be read. Choose the PDF again.'); }
+  if (bytes.length > maxBytes) throw new Error('The file is too large. The limit is ' + REPORT_MAX_MB + ' MB.');
+  if (bytes.length < 100 || bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70) throw new Error('This is not a valid PDF file. Save your report as a PDF and choose it again.');
+  let quota = 100;
+  try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
+  if (quota < 4) throw new Error('The e-mail limit for today has been reached. Please try again tomorrow.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const info = reportInfo_(no, reportLog_()), state = reportState_(s, st, info);
+    if (!state.open) throw new Error(state.reason);
+    const c = CacheService.getScriptCache(), ck = 'rp|' + no;
+    if (c.get(ck)) throw new Error('Please wait one minute before sending again.');
+    c.put(ck, '1', 60);
+    const name = (st.first + ' ' + st.last).replace(/[\r\n]+/g, ' ').trim();
+    const mine = byNo ? [normEmail_(st.email), normEmail_(st.email2)].filter(validEmail_)[0] || '' : who;
+    const sendNo = info.sends + 1, kb = Math.round(bytes.length / 1024), at = fmt_(new Date());
+    const blob = Utilities.newBlob(bytes, 'application/pdf', no + '_' + fname);
+    const msg = { to: st.exEmail, subject: 'Summer training report - ' + no + ' - ' + name, name: 'Summer training system', attachments: [blob],
+      body: 'Dear ' + (st.examiner || 'Examiner') + ',\n\n' + name + ' (student number ' + no + ') has sent the summer training report (PDF, attached).\n\n' +
+            'File: ' + fname + ' (' + kb + ' KB)\nSent: ' + at + '\nThis is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + ' allowed.\n\n' +
+            'To send your comments to the student, simply reply to this e-mail: the reply goes to the student' + (mine ? ' (' + mine + ')' : '') + '.\n\n' +
+            '(Automatic message of the summer training system. Only the allocated examiner receives the report.)' };
+    if (mine) msg.replyTo = mine;
+    try { MailApp.sendEmail(msg); }
+    catch (e) { c.remove(ck); audit_('system', 'REPORT_MAIL_FAILED', no, String(e.message || e)); throw new Error('The report could not be e-mailed right now. Please try again later.'); }
+    let confirmed = false;
+    if (mine) {
+      try {
+        MailApp.sendEmail(mine, 'Summer training - your report was sent to your examiner',
+          'Dear ' + name + ',\n\nYour report (' + fname + ', ' + kb + ' KB) was sent to your examiner ' + st.examiner + ' (' + st.exEmail + ') on ' + at + '.\n' +
+          'This is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + '. Your examiner can reply to you by e-mail with comments.\n\nPlease keep your own copy of the report.');
+        confirmed = true;
+      } catch (e) {}
+    }
+    sheet_('Reports').appendRow([at, no, safe_(name), safe_(st.examiner), st.exEmail, safe_(fname), kb, confirmed ? 'sent' : 'not sent']);
+    audit_(who, 'REPORT_SENT', no, fname + ' ' + kb + ' KB');
+    return { sent: true, file: fname, kb: kb, at: at, sends: sendNo, left: REPORT_MAX_SENDS - sendNo, examiner: st.examiner, confirmed: confirmed };
+  } finally { lock.releaseLock(); }
 }
 
 /* ===================== examiner: students ===================== */
@@ -497,20 +590,22 @@ function adminOverview(t) {
            dueText: dueText_(dueMs_(getSettings_())),
            examiners: Object.keys(ex).map(k => ex[k]), archived: archived,
            items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })),
-           students: (function () { const nb = nameMap_(st); return st.map(s => { const o = Object.assign({}, s); delete o.row; o.jury = juryView_(s, nb); o.needed = s.juryNeed; return o; }); })() };
+           students: (function () { const nb = nameMap_(st), log = reportLog_(); return st.map(s => { const o = Object.assign({}, s); delete o.row; o.jury = juryView_(s, nb); o.needed = s.juryNeed;
+             const ri = reportInfo_(s.no, log); o.repN = ri.sends; o.repAt = ri.last; return o; }); })() };
 }
 
 function adminSaveSettings(t, o) {
   adm_(t);
-  const due = norm_(o.dueDate), contactDue = norm_(o.contactDue);
+  const due = norm_(o.dueDate), contactDue = norm_(o.contactDue), reportDue = norm_(o.reportDue);
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
+  if (reportDue && !validDue_(reportDue)) throw new Error('The last day to send the report is not valid.');
   if (contactDue && !validDue_(contactDue)) throw new Error('The date for students to contact their examiner is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: !!o.reminders,
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue };
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
@@ -863,7 +958,7 @@ function adminArchiveRound(t, o, dryRun) {
 
     const src = db_();
     const ss = SpreadsheetApp.create('Summer Training - ' + name);
-    ['Students', 'Archived forms', 'Audit'].forEach(n => { const c = src.getSheetByName(n).copyTo(ss); c.setName(n); });
+    ['Students', 'Archived forms', 'Audit', 'Reports'].forEach(n => { const c = src.getSheetByName(n).copyTo(ss); c.setName(n); });
     const info = ss.insertSheet('Round info');
     info.getRange(1, 1, 5, 2).setValues([['Round', name], ['Page title', cur.title], ['Due date', cur.dueDate || ''], ['Archived at', fmt_(new Date())], ['Students', students.length]]);
     info.getRange(1, 1, 5, 1).setFontWeight('bold');
@@ -874,7 +969,7 @@ function adminArchiveRound(t, o, dryRun) {
     sheet_('Rounds').appendRow([new Date(), name, res.students, res.complete, res.finalized, res.archivedForms, ss.getId(), ss.getUrl(), cur.title, cur.dueDate || '']);
     // empty the live round
     const wipe = (sheet, cols) => { const n = sheet.getLastRow(); if (n > 1) sheet.getRange(2, 1, n - 1, cols).clearContent(); };
-    wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5);
+    wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length);
     const p = PropertiesService.getScriptProperties();
     p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', open: true })));
     p.deleteProperty('LAST_REMINDER');

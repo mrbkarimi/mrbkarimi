@@ -101,7 +101,7 @@
           <select id="fSt" onchange="renderStudents()"><option value="all">All</option><option value="done">Complete</option><option value="todo">Not complete</option></select>
         </div>
         <div id="rmmsg" class="msg"></div>
-        <div class="tw" style="margin-top:10px"><table><thead><tr><th>Examiner</th><th>St.No.</th><th>Name</th><th>Surname</th><th>E-mail</th><th>Second e-mail</th><th>Mark 1</th><th>Mark 2</th><th>Total</th><th>Grade</th><th>Sim. %</th><th>Appl. L.</th><th>Accept. L.</th><th>Report</th><th>Logbook</th><th class="wrap">Notes</th><th>Last saved</th><th>Approval</th><th></th></tr></thead><tbody id="stRows"></tbody></table></div>
+        <div class="tw" style="margin-top:10px"><table><thead><tr><th>Examiner</th><th>St.No.</th><th>Name</th><th>Surname</th><th>E-mail</th><th>Second e-mail</th><th>Mark 1</th><th>Mark 2</th><th>Total</th><th>Grade</th><th>Sim. %</th><th>Appl. L.</th><th>Accept. L.</th><th>Report</th><th>Logbook</th><th class="wrap">Notes</th><th>Last saved</th><th>Report e-mailed</th><th>Approval</th><th></th></tr></thead><tbody id="stRows"></tbody></table></div>
         <div class="hint" id="cnt" style="margin-top:6px"></div>
       </div>
     </div>
@@ -186,6 +186,8 @@
       <label class="f">Default number of approvals needed to confirm a form, including the examiner's own (1-5). You can set a different number for each examiner in the table on the Overview tab.</label><input id="s_jury" type="number" min="1" max="5" step="1">
       <label class="f">Message shown to students on their page (for example: contact your examiner about the interview day). Leave empty for none.</label><textarea id="s_snote" style="font-family:inherit;min-height:80px"></textarea>
       <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
+      <div class="chk"><input id="s_rep" type="checkbox"><span>Students can send their report (PDF, up to 10 MB, 3 sends) from their page. It is e-mailed only to their own examiner, who can reply with comments. Nothing is stored except a log in the "Reports" tab of the database Sheet.</span></div>
+      <label class="f">Last day for students to send the report (<span id="tz3"></span> time) &mdash; optional</label><input id="s_rdue" type="datetime-local">
       <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their E-mail or Second E-mail from the list, using a one-time code) to see who their examiner is. They cannot see grades.</span></div>
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
@@ -246,7 +248,7 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_rep').checked=s.reports!==false; $('s_rdue').value=s.reportDue||''; $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -254,7 +256,7 @@ function renderStudents(){
   const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
     (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
-  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="19">No students.</td></tr>';
+  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }
 
@@ -364,7 +366,7 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value});
 }
 function remindNow(){
   const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }
