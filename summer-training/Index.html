@@ -75,6 +75,10 @@
   .rrow.miss{outline:2px solid var(--err);outline-offset:-2px}
   .msum{padding:8px 12px;background:#f7f9ff;border-top:1px solid var(--line);font-weight:600;font-size:.9rem}
   .msum small{font-weight:500;color:var(--mut)}
+  .absbox{margin:10px 0 6px;padding:10px 12px;border:1px solid #f0c9c9;background:#fff6f6;border-radius:10px}
+  .absbox label{display:flex;gap:8px;align-items:flex-start;font-weight:700;cursor:pointer}
+  .absbox input{width:auto;margin-top:3px}
+  details.isabs .rates,details.isabs .result,details.isabs .grid>label:not(.wide),details.isabs .grid>.sep{opacity:.35;pointer-events:none}
   .result{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:10px 14px;background:#f1f4fb;border-radius:10px;font-weight:600}
   .result b{font-size:1.15rem} .gS{color:var(--ok)} .gU{color:var(--err)}
   @media(max-width:620px){.rhead,.rrow{grid-template-columns:1fr repeat(5,36px)}}
@@ -303,7 +307,7 @@ function status(s){
   if(s.finalized) return ['Approved','finc'];
   if(isWaiting(s)) return ['Waiting for approval','prog'];
   if(s.complete) return ['Complete','done'];
-  if(D.items.some(x=>s[x.k]!=='')||s.sim!==''||s.appL||s.accL||s.report||s.logbook) return ['In progress','prog'];
+  if(s.absent||D.items.some(x=>s[x.k]!=='')||s.sim!==''||s.appL||s.accL||s.report||s.logbook) return ['In progress','prog'];
   return ['Not started','new'];
 }
 function opts(list, val){ return list.map(o=>'<option value="'+esc(o[0])+'"'+(String(val)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join(''); }
@@ -322,6 +326,7 @@ function card(s){
    '<div class="body"><div class="priorbox" hidden></div><div class="info">'+
      '<div><b>Student number</b>'+esc(s.no)+'</div><div><b>Name</b>'+esc(s.first)+'</div><div><b>Surname</b>'+esc(s.last)+'</div>'+
      '<div><b>E-mail</b>'+esc(s.email||'-')+'</div><div><b>Second e-mail</b>'+esc(s.email2||'-')+'</div></div>'+
+   (D.absentOn||s.absent?'<div class="absbox"><label><input type="checkbox" data-a="1"'+dis+'><span>Student did not attend the evaluation (grade U)<br><small style="font-weight:500;color:var(--mut)">Tick this only if the student did not come to the evaluation. The form is then saved with grade U and needs a written reason in the box below. It still goes through the normal jury approval.</small></span></label></div>':'')+
    '<div class="sep" style="margin:10px 0 4px;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut)">Evaluation form <i class="req">*</i> &mdash; tick one box in every row</div>'+
    '<div class="rates">'+
      '<div class="rhead"><span>1 = Low ... 5 = High</span>'+[1,2,3,4,5].map(n=>'<span>'+n+'<small>'+SC[n]+'</small></span>').join('')+'</div>'+
@@ -335,7 +340,7 @@ function card(s){
      '<label><span>Similarity (%) <i class="req">*</i></span><input type="number" step="0.01" min="0" max="100" data-f="sim"'+dis+'></label>'+
      '<div class="sep">Submitted documents</div>'+
      yn('appL','Application L.')+yn('accL','Acceptance L.')+yn('report','Report')+yn('logbook','Logbook')+
-     '<label class="wide"><span>Notes (optional)</span><textarea data-f="notes" maxlength="1000"'+dis+'></textarea></label>'+
+     '<label class="wide"><span class="notelab">Notes (optional)</span><textarea data-f="notes" maxlength="1000"'+dis+'></textarea></label>'+
    '</div>'+
    '<div class="saverow" style="margin-top:6px"><button class="save"'+dis+'>Save</button><button class="sec prt" disabled title="Available when all approvals are in">Print the evaluation form</button><button class="sec fin" disabled>Send for jury approval</button><button class="sec wd" hidden>Withdraw the request</button><span class="st"></span></div>'+
    '<div class="finbox" hidden></div>'+
@@ -362,7 +367,9 @@ function render(){
 }
 function el(no){ return document.querySelector('#list details[data-no="'+CSS.escape(no)+'"]'); }
 function ratings(c){ const o={}; D.items.forEach(x=>{ const r=c.querySelector('input[data-r="'+x.k+'"]:checked'); o[x.k]=r?r.value:''; }); return o; }
-function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); return o; }
+function isAbs(c){ const a=c.querySelector('[data-a]'); return !!(a&&a.checked); }
+function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); o.absent=isAbs(c)?'YES':''; return o; }
+function absUi(c){ const a=isAbs(c); c.classList.toggle('isabs',a); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':'Notes (optional)'; }
 function recalc(c){
   const k=calc(ratings(c)), f=(v)=>v===null?'-':v;
   c.querySelector('[data-m1]').textContent=f(k.m1); c.querySelector('[data-m2]').textContent=f(k.m2);
@@ -370,16 +377,19 @@ function recalc(c){
   c.querySelector('[data-s2]').textContent=k.n2===k.c2?'(sum = '+k.s2+' of '+(k.c2*5)+')':'('+k.n2+' of '+k.c2+' rows ticked)';
   c.querySelector('[data-total]').textContent=f(k.total);
   const g=c.querySelector('[data-grade]'); g.textContent=k.grade||'-'; g.className=k.grade?'g'+k.grade:'';
+  absUi(c);
+  if(isAbs(c)){ c.querySelector('[data-total]').textContent='0'; g.textContent='U'; g.className='gU'; }
 }
 function paint(c, s, st){   // refresh a card from server data
   c._s=s; c.dataset.dirty='';
+  { const a=c.querySelector('[data-a]'); if(a) a.checked=!!s.absent; }
   D.items.forEach(x=>{ c.querySelectorAll('input[data-r="'+x.k+'"]').forEach(r=>{ r.checked=String(s[x.k])===r.value; }); });
   c.querySelectorAll('[data-f]').forEach(i=>{ i.value = s[i.dataset.f]===undefined||s[i.dataset.f]===null ? '' : s[i.dataset.f]; });
   flag(c,[]); recalc(c);
   const [t,k]=status(s); const chip=c.querySelector('.chip'); chip.textContent=t; chip.className='chip '+k;
   c.dataset.done = s.complete ? '1' : ''; c.dataset.state = s.finalized ? 'fin' : (isWaiting(s) ? 'wait' : (s.complete ? 'ready' : 'todo'));
   const waiting = isWaiting(s), lock = !!s.finalized || waiting || !D.open;
-  c.querySelectorAll('input[data-r],[data-f]').forEach(i=>{ i.disabled=lock; });
+  c.querySelectorAll('input[data-r],[data-f],[data-a]').forEach(i=>{ i.disabled=lock; });
   c.querySelector('.save').disabled = lock;
   c.querySelector('.fin').disabled = !(s.complete && !s.finalized && !waiting && D.open); c.querySelector('.fin').hidden = !!s.finalized || waiting;
   const wd=c.querySelector('.wd'); wd.hidden = !waiting; wd.disabled = !D.open;
@@ -391,7 +401,7 @@ function paint(c, s, st){   // refresh a card from server data
   const pb=c.querySelector('.priorbox'), pr=s.prior||[];
   pb.hidden=!pr.length;
   pb.textContent = pr.length ? 'WARNING: this student\'s evaluation has already been confirmed (signed) by '+pr.map(p=>(p.you?'you':p.examiner)+(p.at?' on '+p.at:'')).join(' and by ')+', before the student was assigned to you. That signed form is kept unchanged by the administrator. Please check with the administrator before you fill in a new form.' : '';
-  c.querySelector('.sm').textContent = s.complete ? 'Total '+s.total+' · '+s.grade : '';
+  c.querySelector('.sm').textContent = s.complete ? (s.absent ? 'Absent · U' : 'Total '+s.total+' · '+s.grade) : '';
   c.querySelector('.prt').disabled = !s.finalized;
   const stEl=c.querySelector('.saverow .st'); stEl.className='st'; stEl.textContent = st || (s.updated?'Last saved '+s.updated+' by '+s.updatedBy:'');
 }
@@ -426,8 +436,13 @@ function flag(c,keys){
   c.querySelectorAll('.rrow').forEach(r=>r.classList.toggle('miss',keys.indexOf(r.dataset.k)>=0));
 }
 function saveCard(c, done){
-  const st=c.querySelector('.saverow .st'), btn=c.querySelector('.save'), v=vals(c);
-  const rk=D.items.filter(x=>v[x.k]===''), fk=REQ.filter(r=>v[r[0]]==='');
+  const st=c.querySelector('.saverow .st'), btn=c.querySelector('.save'), v=vals(c), abs=v.absent==='YES';
+  if(abs){
+    if(String(v.notes||'').trim().length<3){ const nt=c.querySelector('[data-f=notes]'); nt.classList.add('miss'); st.className='st err'; st.textContent='NOT SAVED. Please write the reason why the student did not attend (required).'; c.open=true; c.dataset.absSure=''; btn.textContent='Save'; if(done) done(false); return; }
+    if(c.dataset.absSure!=='1'){ c.dataset.absSure='1'; btn.textContent='Click again to confirm: absent, grade U'; st.className='st err'; st.textContent='NOT SAVED yet. You are about to save this student as DID NOT ATTEND with grade U. Click the button again to confirm, or untick the box.'; c.open=true; if(done) done(false); return; }
+    c.dataset.absSure=''; btn.textContent='Save';
+  } else { c.dataset.absSure=''; btn.textContent='Save'; }
+  const rk=abs?[]:D.items.filter(x=>v[x.k]===''), fk=abs?[]:REQ.filter(r=>v[r[0]]==='');
   if(rk.length||fk.length){
     flag(c, rk.map(x=>x.k).concat(fk.map(r=>r[0]))); st.className='st err';
     const parts=[]; if(rk.length) parts.push('evaluation form row'+(rk.length>1?'s ':' ')+rk.map(x=>x.label).join(', ')); fk.forEach(r=>parts.push(r[1]));
@@ -453,7 +468,8 @@ function saveAll(){
 $('list').addEventListener('input', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f){ e.target.classList.remove('miss'); markDirty(c); } });
 $('list').addEventListener('change', e=>{
   const c=e.target.closest('details.stu'); if(!c) return;
-  if(e.target.dataset.r){ const row=e.target.closest('.rrow'); if(row) row.classList.remove('miss'); markDirty(c); }
+  if(e.target.dataset.a){ c.dataset.absSure=''; const b=c.querySelector('.save'); b.textContent='Save'; markDirty(c); }
+  else if(e.target.dataset.r){ const row=e.target.closest('.rrow'); if(row) row.classList.remove('miss'); markDirty(c); }
   else if(e.target.dataset.f){ e.target.classList.remove('miss'); if(c.dataset.dirty!=='1') markDirty(c); }
 });
 $('list').addEventListener('click', e=>{
@@ -519,7 +535,7 @@ window.addEventListener('beforeunload', e=>{ if(D && unsavedCount()){ e.preventD
 
 /* ---------- printable evaluation form (same layout as the paper form) ---------- */
 function sheetHtml(s){
-  const k=calc(s), box=(v,n)=>'<td class="sc"><span class="box">'+(Number(v)===n?'&#10003;':'')+'</span></td>';
+  const ab=!!s.absent, k=ab?{s1:0,s2:0,m1:'-',m2:'-',total:0,grade:'U'}:calc(s), box=(v,n)=>'<td class="sc"><span class="box">'+(!ab&&Number(v)===n?'&#10003;':'')+'</span></td>';
   const rows=g=>D.items.filter(x=>x.g===g).map(x=>
     '<tr><td class="it'+(x.k==='rd2'?' ind':'')+'">'+(x.k==='rd2'?'':esc(x.label)+' ')+esc(x.text)+'</td>'+[1,2,3,4,5].map(n=>box(s[x.k],n)).join('')+'</tr>').join('');
   const apv=(s.jury||[]).filter(j=>j.state==='approved'), ap=apv.map(j=>esc(j.name)), nm=ap[0]||esc(D.name), g=k.grade;
@@ -535,9 +551,10 @@ function sheetHtml(s){
     '<div class="sect">Report Based evaluation:</div>'+
     '<table><colgroup><col><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"></colgroup>'+
       '<tr><td style="border:0"></td>'+[1,2,3,4,5].map(n=>'<td class="sc" style="border:0;font-size:11px">'+n+'</td>').join('')+'</tr>'+
-      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = ('+k.s1+'/45) x 50 = '+esc(k.m1)+'</td></tr>'+
-      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = ('+k.s2+'/10) x 50 = '+esc(k.m2)+'</td></tr></table>'+
-    '<p>The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. <b>(Total = '+esc(k.total)+')</b></p>'+
+      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = '+(ab?'not evaluated':'('+k.s1+'/45) x 50 = '+esc(k.m1))+'</td></tr>'+
+      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = '+(ab?'not evaluated':'('+k.s2+'/10) x 50 = '+esc(k.m2))+'</td></tr></table>'+
+    (ab?'<div style="border:2px solid #000;padding:8px 10px;margin:8px 0;font-size:13px"><b>The student did not attend the evaluation.</b> Grade awarded: <b>U</b>.<br>Reason: '+esc(s.notes)+'</div>':'')+
+    '<p>'+(ab?'The above student did not attend the evaluation (recorded on '+dt(s.updated)+') and has been awarded the following grade. ':'The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. ')+'<b>(Total = '+esc(k.total)+')</b></p>'+
     '<div class="sig">'+sig(1,nm,apv[0]&&apv[0].at)+sig(2,ap[1]||'',apv[1]&&apv[1].at)+sig(3,ap[2]||'',apv[2]&&apv[2].at)+'</div>'+
     '<div class="foot">* If the total mark (Mark1+Mark2) is 50% or more the awarded grade is satisfactory, S, otherwise unsatisfactory U.</div>';
 }

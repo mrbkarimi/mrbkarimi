@@ -188,6 +188,7 @@
       <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
       <div class="chk"><input id="s_rep" type="checkbox"><span>Students can send their report (PDF, up to 10 MB, 3 sends) from their page. It is e-mailed only to their own examiner, who can reply with comments. Nothing is stored except a log in the "Reports" tab of the database Sheet.</span></div>
       <label class="f">Last day for students to send the report (<span id="tz3"></span> time) &mdash; optional</label><input id="s_rdue" type="datetime-local">
+      <div class="chk"><input id="s_abs" type="checkbox"><span>Examiners can mark a student as <b>absent</b> (did not attend the evaluation). The student then gets grade <b>U</b> with a required written reason, and the form still needs the normal jury approvals. Switch off to hide the option (forms already marked stay as they are).</span></div>
       <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their student number only; the one-time code goes to their E-mail from the list, or to the Second E-mail if the E-mail is empty) to see who their examiner is. They cannot see grades.</span></div>
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
@@ -248,7 +249,7 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_rep').checked=s.reports!==false; $('s_rdue').value=s.reportDue||''; $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_rep').checked=s.reports!==false; $('s_rdue').value=s.reportDue||''; $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -256,7 +257,7 @@ function renderStudents(){
   const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
     (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
-  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
+  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+(s.absent?' (absent)':'')+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }
 
@@ -366,7 +367,7 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,absentOption:$('s_abs').checked});
 }
 function remindNow(){
   const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }
@@ -465,7 +466,7 @@ function calc(rt){
 }
 const SC=['','Low','Below Avg.','Average','Above Avg.','High'];
 function sheetHtml(s){
-  const k=calc(s), box=(v,n)=>'<td class="sc"><span class="box">'+(Number(v)===n?'&#10003;':'')+'</span></td>';
+  const ab=!!s.absent, k=ab?{s1:0,s2:0,m1:'-',m2:'-',total:0,grade:'U'}:calc(s), box=(v,n)=>'<td class="sc"><span class="box">'+(!ab&&Number(v)===n?'&#10003;':'')+'</span></td>';
   const rows=g=>D.items.filter(x=>x.g===g).map(x=>
     '<tr><td class="it'+(x.k==='rd2'?' ind':'')+'">'+(x.k==='rd2'?'':esc(x.label)+' ')+esc(x.text)+'</td>'+[1,2,3,4,5].map(n=>box(s[x.k],n)).join('')+'</tr>').join('');
   const apv=(s.jury||[]).filter(j=>j.state==='approved'), ap=apv.map(j=>esc(j.name)), nm=ap[0]||esc(s.examiner), g=k.grade;
@@ -481,9 +482,10 @@ function sheetHtml(s){
     '<div class="sect">Report Based evaluation:</div>'+
     '<table><colgroup><col><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"></colgroup>'+
       '<tr><td style="border:0"></td>'+[1,2,3,4,5].map(n=>'<td class="sc" style="border:0;font-size:11px">'+n+'</td>').join('')+'</tr>'+
-      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = ('+k.s1+'/45) x 50 = '+esc(k.m1)+'</td></tr>'+
-      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = ('+k.s2+'/10) x 50 = '+esc(k.m2)+'</td></tr></table>'+
-    '<p>The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. <b>(Total = '+esc(k.total)+')</b></p>'+
+      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = '+(ab?'not evaluated':'('+k.s1+'/45) x 50 = '+esc(k.m1))+'</td></tr>'+
+      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = '+(ab?'not evaluated':'('+k.s2+'/10) x 50 = '+esc(k.m2))+'</td></tr></table>'+
+    (ab?'<div style="border:2px solid #000;padding:8px 10px;margin:8px 0;font-size:13px"><b>The student did not attend the evaluation.</b> Grade awarded: <b>U</b>.<br>Reason: '+esc(s.notes)+'</div>':'')+
+    '<p>'+(ab?'The above student did not attend the evaluation (recorded on '+dt(s.updated)+') and has been awarded the following grade. ':'The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. ')+'<b>(Total = '+esc(k.total)+')</b></p>'+
     '<div class="sig">'+sig(1,nm,apv[0]&&apv[0].at)+sig(2,ap[1]||'',apv[1]&&apv[1].at)+sig(3,ap[2]||'',apv[2]&&apv[2].at)+'</div>'+
     '<div class="foot">* If the total mark (Mark1+Mark2) is 50% or more the awarded grade is satisfactory, S, otherwise unsatisfactory U.</div>';
 }
