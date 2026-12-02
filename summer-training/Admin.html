@@ -255,8 +255,11 @@ function render(){
 }
 function renderStudents(){
   const q=$('q').value.toLowerCase(), ex=$('fEx').value, st=$('fSt').value;
+  // students of one examiner stay together (examiners in the order they first appear), then by student number
+  const eo={}; D.examiners.forEach((e,i)=>eo[e.email]=i);
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
-    (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0);
+    (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0)
+    .sort((x,y)=>((eo[x.exEmail]??9999)-(eo[y.exEmail]??9999))||String(x.no).localeCompare(String(y.no),undefined,{numeric:true}));
   $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+(s.absent?' (absent)':'')+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }

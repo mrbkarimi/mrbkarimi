@@ -405,7 +405,7 @@ function priorConfirmed_() {
 function getMyStudents(t) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const all = allStudents_(), nameBy = nameMap_(all);
-  const mine = all.filter(x => x.exEmail === email);
+  const mine = all.filter(x => x.exEmail === email).sort((a, b) => a.no < b.no ? -1 : a.no > b.no ? 1 : 0);   // by student number
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
            title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption,
