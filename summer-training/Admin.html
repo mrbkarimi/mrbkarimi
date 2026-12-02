@@ -188,7 +188,7 @@
       <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
       <div class="chk"><input id="s_rep" type="checkbox"><span>Students can send their report (PDF, up to 10 MB, 3 sends) from their page. It is e-mailed only to their own examiner, who can reply with comments. Nothing is stored except a log in the "Reports" tab of the database Sheet.</span></div>
       <label class="f">Last day for students to send the report (<span id="tz3"></span> time) &mdash; optional</label><input id="s_rdue" type="datetime-local">
-      <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their E-mail or Second E-mail from the list, using a one-time code) to see who their examiner is. They cannot see grades.</span></div>
+      <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their student number only; the one-time code goes to their E-mail from the list, or to the Second E-mail if the E-mail is empty) to see who their examiner is. They cannot see grades.</span></div>
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
       <div id="smsg" class="msg"></div>

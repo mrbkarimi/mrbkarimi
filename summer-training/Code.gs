@@ -232,7 +232,7 @@ function requestCode(idRaw) {
   c.put(hr, String(n + 1), 3600);
   const s = getSettings_(), all = allStudents_();
   let role = '', target = '';
-  if (id.type === 'email') { role = roleOf_(id.key, all); target = id.key; }
+  if (id.type === 'email') { role = roleOf_(id.key, all); if (role === 'student') role = ''; target = id.key; }   // students sign in with their student number only
   else {
     const st = all.filter(x => x.no === id.key)[0];
     if (st) { role = 'student'; target = normEmail_(st.email) || normEmail_(st.email2); if (!validEmail_(target)) target = ''; }
@@ -269,7 +269,7 @@ function verifyCode(idRaw, codeRaw) {
   c.remove(k);                                   // one use only
   const all = allStudents_();
   const role = id.type === 'email' ? roleOf_(id.key, all) : (all.some(x => x.no === id.key) ? 'student' : '');
-  if (!role || (role === 'student' && !getSettings_().studentAccess)) throw bad;
+  if (!role || (role === 'student' && (id.type === 'email' || !getSettings_().studentAccess))) throw bad;   // students: student number only
   const token = Utilities.getUuid();
   c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, id.type === 'email' ? id.key : 'no:' + id.key, SESSION_HOURS * 3600);
   audit_(id.ik, role === 'examiner' ? 'LOGIN' : 'LOGIN_STUDENT', '', '');

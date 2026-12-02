@@ -112,7 +112,7 @@
 
   <div class="card" id="pLogin">
     <h2 style="margin:0 0 6px;font-size:1.1rem">Sign in</h2>
-    <p class="mut" style="margin:0"><b>Examiners:</b> enter your e-mail address.<br><b>Students:</b> enter your student number, your university e-mail or your second e-mail.<br>A one-time code will be sent to your e-mail.</p>
+    <p class="mut" style="margin:0"><b>Examiners:</b> enter your e-mail address.<br><b>Students:</b> enter your student number only.<br>A one-time code will be sent to your e-mail address in the student list.</p>
     <label class="f" for="em">E-mail or student number</label>
     <input id="em" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter')sendCode()">
     <button id="bSend" onclick="sendCode()">Send me a code</button>
@@ -202,7 +202,7 @@ function sendCode(){
   $('bSend').disabled=true;
   run().withSuccessHandler(()=>{ $('bSend').disabled=false; EMAIL=email;
       $('sentNote').textContent = isMail
-        ? 'If '+email+' is registered, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too.'
+        ? 'If '+email+' is registered, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too. Students: please go back and enter your student number instead.'
         : 'If student number '+email+' is registered, a code has been sent to your e-mail address (valid '+INFO.otpMinutes+' minutes). Check your university e-mail and the junk/spam folder.';
       $('code').value=''; msg('m2',''); show('pCode'); $('code').focus(); })
     .withFailureHandler(e=>{ $('bSend').disabled=false; msg('m1',e.message); }).requestCode(email);
