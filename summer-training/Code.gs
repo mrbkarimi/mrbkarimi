@@ -241,7 +241,7 @@ function requestCode(idRaw) {
   if (id.type === 'email') { role = roleOf_(id.key, all); if (role === 'student') role = ''; target = id.key; }   // students sign in with their student number only
   else {
     const st = all.filter(x => x.no === id.key)[0];
-    if (st) { role = 'student'; target = normEmail_(st.email) || normEmail_(st.email2); if (!validEmail_(target)) target = ''; }
+    if (st) { role = 'student'; target = [normEmail_(st.email), normEmail_(st.email2)].filter((e, i, a) => validEmail_(e) && a.indexOf(e) === i).join(','); }   // the code goes to BOTH addresses of the student (one message)
   }
   let allowed = !!target && (role === 'examiner' || (role === 'student' && s.studentAccess));
   if (role !== 'examiner') {
