@@ -355,7 +355,7 @@ function sendReport(t, noRaw, fileRaw, b64) {
   if (bytes.length < 100 || bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70) throw new Error('This is not a valid PDF file. Save your report as a PDF and choose it again.');
   let quota = 100;
   try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
-  if (quota < 4) throw new Error('The e-mail limit for today has been reached. Please try again tomorrow.');
+  if (quota < 5) throw new Error('The e-mail limit for today has been reached. Please try again tomorrow.');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -366,16 +366,25 @@ function sendReport(t, noRaw, fileRaw, b64) {
     if (c.get(ck)) throw new Error('Please wait one minute before sending again.');
     c.put(ck, '1', 60);
     const name = (st.first + ' ' + st.last).replace(/[\r\n]+/g, ' ').trim();
-    const mine = byNo ? [normEmail_(st.email), normEmail_(st.email2)].filter(validEmail_)[0] || '' : who;
+    // all the student's addresses in the list (E-mail and Second E-mail): replies and the confirmation go to both
+    const addrs = (byNo ? [normEmail_(st.email), normEmail_(st.email2)] : [who]).filter((e, i, a) => validEmail_(e) && a.indexOf(e) === i);
+    const mine = addrs.join(',');
     const sendNo = info.sends + 1, kb = Math.round(bytes.length / 1024), at = fmt_(new Date());
     const blob = Utilities.newBlob(bytes, 'application/pdf', no + '_' + fname);
     const msg = { to: st.exEmail, subject: 'Summer training report - ' + no + ' - ' + name, name: 'Summer training system', attachments: [blob],
       body: 'Dear ' + (st.examiner || 'Examiner') + ',\n\n' + name + ' (student number ' + no + ') has sent the summer training report (PDF, attached).\n\n' +
             'File: ' + fname + ' (' + kb + ' KB)\nSent: ' + at + '\nThis is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + ' allowed.\n\n' +
-            'To send your comments to the student, simply reply to this e-mail: the reply goes to the student' + (mine ? ' (' + mine + ')' : '') + '.\n\n' +
+            'To send your comments to the student, simply reply to this e-mail: the reply goes to the student' + (addrs.length ? ' (' + addrs.join(' and ') + ')' : '') + '.\n\n' +
             '(Automatic message of the summer training system. Only the allocated examiner receives the report.)' };
     if (mine) msg.replyTo = mine;
-    try { MailApp.sendEmail(msg); }
+    try {
+      try { MailApp.sendEmail(msg); }
+      catch (e1) {
+        if (addrs.length < 2) throw e1;
+        msg.replyTo = addrs[0];          // if Google does not accept two Reply-To addresses, fall back to the first one
+        MailApp.sendEmail(msg);
+      }
+    }
     catch (e) { c.remove(ck); audit_('system', 'REPORT_MAIL_FAILED', no, String(e.message || e)); throw new Error('The report could not be e-mailed right now. Please try again later.'); }
     let confirmed = false;
     if (mine) {
