@@ -18,6 +18,11 @@
   button{padding:11px 18px;border:0;border-radius:9px;background:var(--pri);color:#fff;font:600 1rem inherit;cursor:pointer;margin-top:12px}
   button.sec{background:#e9edf8;color:var(--ink)} button:disabled{opacity:.5;cursor:not-allowed}
   .msg{margin-top:12px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .mitem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;background:#fff} .mitem.unread{background:#eef6ff;border-color:#bcd6f7}
+  .mmeta{font-size:.78rem;color:var(--mut)} .mtext{white-space:pre-wrap;margin-top:3px;overflow-wrap:anywhere} .mread{color:var(--ok);font-weight:600} .merr{color:var(--err);font-weight:600}
+  .newtag{background:#1f5fbf;color:#fff;border-radius:10px;padding:1px 8px;font-size:.72rem;font-weight:700}
+  .mrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px} .mst{font-size:.88rem;color:var(--mut)} .mst.err{color:var(--err);font-weight:600}
+  .msgbox{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)} .msgbox textarea{min-height:70px} .stu2 .msgbox{display:none}
   .spin{display:inline-block;width:15px;height:15px;border:2.5px solid #b9c7e6;border-top-color:#1f5fbf;border-radius:50%;animation:spn .8s linear infinite;vertical-align:-3px;margin-right:9px}
   @keyframes spn{to{transform:rotate(360deg)}}
   .msg.busy{color:var(--ink);font-weight:600}
@@ -230,6 +235,14 @@ function signOut(){
 }
 let STU={}, REPMSG={};
 /* ---------- student: send the report (PDF) to the allocated examiner by e-mail ---------- */
+function msgBox(x,d){
+  if(!d.msgsOn) return '';
+  const m=x.messages||[], un=m.filter(y=>y.unread).length;
+  let h='<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><div class="mut">Messages from your examiner'+(un?' <span class="newtag">'+un+' new</span>':'')+'</div>';
+  h+=m.length ? m.map(y=>'<div class="mitem'+(y.unread?' unread':'')+'"><div class="mmeta">'+esc(y.at)+' &middot; '+esc(y.examiner)+(y.unread?' &middot; <b class="newtag">NEW</b>':'')+'</div><div class="mtext">'+esc(y.text)+'</div></div>').join('') : '<div class="mut" style="margin-top:4px">No messages yet.</div>';
+  h+='<div class="mut" style="margin-top:6px;font-size:.85rem">To answer, reply to the e-mail you received from your examiner, or write to the examiner e-mail above.</div></div>';
+  return h;
+}
 function repBox(x,d){
   if(!d.reportsOn) return '';
   const r=x.report||{}, id=esc(x.no);
@@ -276,11 +289,12 @@ function loadStudent(quiet){
       let n=''; 
       if(d.note) n+='<div style="white-space:pre-line">'+esc(d.note)+'</div>';
       if(d.contactDueText) n+='<div style="margin-top:8px"><b>Please contact your examiner before:</b> '+esc(d.contactDueText)+'<br><span class="cnt" id="stuCnt"></span><div style="margin-top:6px;color:var(--err);font-weight:700">Contact after this date will not be considered.</div></div>';
-      $('stuNote').innerHTML = n ? '<div class="notice" style="margin:0"><b>What to do now</b><br>'+n+'</div>' : '';
+      const unreadN=d.msgsOn?d.students.reduce((a,x)=>a+(x.messages||[]).filter(y=>y.unread).length,0):0;
+      $('stuNote').innerHTML = (unreadN?'<div class="notice" style="margin:0 0 10px;background:#e8f1ff;border-color:#b6d0fb"><b>You have '+unreadN+' new message'+(unreadN>1?'s':'')+' from your examiner.</b> Read '+(unreadN>1?'them':'it')+' below.</div>':'') + (n ? '<div class="notice" style="margin:0"><b>What to do now</b><br>'+n+'</div>' : '');
       $('stuList').innerHTML=d.students.map(x=>'<div style="border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px">'+
         '<div class="mut">Student</div><div><b>'+esc(x.no)+'</b> &nbsp; '+esc(x.first+' '+x.last)+'</div>'+
         '<div class="mut" style="margin-top:10px">Your examiner</div><div style="font-size:1.1rem"><b>'+esc(x.examiner)+'</b></div>'+
-        '<div><a href="mailto:'+esc(x.examinerEmail)+'?subject='+encodeURIComponent('Summer training - interview day - '+x.no+' '+x.first+' '+x.last)+'">'+esc(x.examinerEmail)+'</a></div>'+repBox(x,d)+'</div>').join('');
+        '<div><a href="mailto:'+esc(x.examinerEmail)+'?subject='+encodeURIComponent('Summer training - interview day - '+x.no+' '+x.first+' '+x.last)+'">'+esc(x.examinerEmail)+'</a></div>'+msgBox(x,d)+repBox(x,d)+'</div>').join('');
       $('stuFoot').textContent = d.reportsOn ? 'This page shows who your examiner is, when to contact them, and lets you send your report to your examiner.' : 'This page shows who your examiner is and when to contact them.';
       show('pStu'); stuTick(); })
     .withFailureHandler(e=>{ T=''; store.del('st_tok'); store.del('st_role'); show('pLogin'); if(!quiet) msg('m1',e.message); }).getMyExaminer(T);
@@ -346,7 +360,27 @@ function card(s){
    '</div>'+
    '<div class="saverow" style="margin-top:6px"><button class="save"'+dis+'>Save</button><button class="sec prt" disabled title="Available when all approvals are in">Print the evaluation form</button><button class="sec fin" disabled>Send for jury approval</button><button class="sec wd" hidden>Withdraw the request</button><span class="st"></span></div>'+
    '<div class="finbox" hidden></div>'+
+   (D.msgOn?'<div class="msgbox">'+msgInner(s)+'</div>':'')+
    '<div class="lockbar" hidden></div></div></details>';
+}
+function msgInner(s){
+  const list=(s.msgs||[]).map(m=>'<div class="mitem"><div class="mmeta">'+esc(m.at)+' &middot; '+(m.read?'<span class="mread">read by the student ('+esc(m.read)+')</span>':'not read yet')+(m.mail==='sent'?'':' &middot; <span class="merr">e-mail: '+esc(m.mail)+'</span>')+'</div><div class="mtext">'+esc(m.text)+'</div></div>').join('');
+  return '<div class="sep" style="font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut)">Message to the student</div>'+
+    '<div class="mut" style="font-size:.85rem;margin:2px 0 6px">The student sees your message on their page and gets it by e-mail. Their reply comes to your e-mail. Sent messages cannot be edited or deleted.</div>'+
+    '<textarea class="mtxt" maxlength="1000" placeholder="Write your message to the student (maximum 1000 characters)"></textarea>'+
+    '<div class="mrow"><button class="sec msend">Send message to the student</button><span class="mst"></span></div>'+
+    (list?'<div class="mlist">'+list+'</div>':'');
+}
+function sendMsg(c){
+  const no=c.dataset.no, box=c.querySelector('.msgbox'), ta=box.querySelector('.mtxt'), btn=box.querySelector('.msend'), st=box.querySelector('.mst');
+  const text=ta.value.trim();
+  if(text.length<2){ st.className='mst err'; st.textContent='Write your message first.'; return; }
+  btn.disabled=true; st.className='mst'; st.innerHTML='<span class="spin"></span>'; st.appendChild(document.createTextNode('Sending...'));
+  run().withSuccessHandler(r=>{ const s=D.students.find(x=>x.no===no); if(s) s.msgs=r.messages; box.innerHTML=msgInner(s||{});
+      const s2=box.querySelector('.mst'); s2.className='mst'; s2.style.color=r.mail==='sent'?'var(--ok)':'var(--err)';
+      s2.textContent=r.mail==='sent'?'Sent. The student can read it on their page and received it by e-mail.':'Saved on the student page. E-mail: '+r.mail+'.'; })
+    .withFailureHandler(e=>{ btn.disabled=false; if(/Session expired/.test(e.message)){ T=''; store.del('st_tok'); show('pLogin'); msg('m1',e.message); } else { st.className='mst err'; st.textContent=e.message; } })
+    .sendStudentMessage(T,no,text);
 }
 function tick(){
   const c=$('cnt'); if(!c||!D||!D.dueMs) return;
@@ -475,6 +509,7 @@ $('list').addEventListener('change', e=>{
   else if(e.target.dataset.f){ e.target.classList.remove('miss'); if(c.dataset.dirty!=='1') markDirty(c); }
 });
 $('list').addEventListener('click', e=>{
+  if(e.target.classList.contains('msend')){ e.preventDefault(); sendMsg(e.target.closest('details.stu')); }
   if(e.target.classList.contains('save')){ e.preventDefault(); saveCard(e.target.closest('details.stu')); }
   if(e.target.classList.contains('prt')){ e.preventDefault(); openSheet(e.target.closest('details.stu')); }
   if(e.target.classList.contains('fin')){ e.preventDefault(); openSend(e.target.closest('details.stu')); }
