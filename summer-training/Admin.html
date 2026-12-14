@@ -192,6 +192,8 @@
       <div class="chk"><input id="s_abs" type="checkbox"><span>Examiners can mark a student as <b>absent</b> (did not attend the evaluation). The student then gets grade <b>U</b> with a required written reason, and the form still needs the normal jury approvals. Switch off to hide the option (forms already marked stay as they are).</span></div>
       <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their student number only; the one-time code goes to both their E-mail and their Second E-mail from the list) to see who their examiner is. They cannot see grades.</span></div>
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
+      <label class="f">"Remember this computer" on the sign-in page: number of days (0 = switched off, maximum 90). Examiners and students who tick it do not need a new code on that computer until the days are over or they click Sign out. Anyone using that computer meanwhile can open their page, so tell people not to tick it on shared computers.</label><input id="s_remd" type="number" min="0" max="90" step="1" style="max-width:120px">
+      <button class="sec" id="bdev" onclick="revokeDevices()">Sign out all remembered computers</button>
       <button id="bs" onclick="saveSettings()">Save settings</button>
       <div id="smsg" class="msg"></div>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
@@ -250,7 +252,7 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_rep').checked=s.reports!==false; $('s_rdue').value=s.reportDue||''; $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_rep').checked=s.reports!==false; $('s_rdue').value=s.reportDue||''; $('s_remd').value=(s.rememberDays==null?30:s.rememberDays); $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -371,7 +373,13 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,absentOption:$('s_abs').checked});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,absentOption:$('s_abs').checked,rememberDays:$('s_remd').value});
+}
+function revokeDevices(){
+  const b=$('bdev'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to confirm'; return msg('smsg','Everybody who ticked "Remember this computer" will need a new code. Click again to confirm.',true); }
+  b.dataset.sure=''; b.textContent='Sign out all remembered computers'; b.disabled=true;
+  google.script.run.withSuccessHandler(n=>{ b.disabled=false; msg('smsg',n+' remembered computer(s) signed out.',true); })
+    .withFailureHandler(e=>{ b.disabled=false; msg('smsg',e.message); }).adminRevokeDevices(T);
 }
 function remindNow(){
   const b=$('br'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to send now'; return msg('rmsg','This sends real e-mails. Click again to confirm.',true); }

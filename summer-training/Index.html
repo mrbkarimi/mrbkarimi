@@ -120,6 +120,7 @@
     <p id="sentNote" class="mut" style="margin:0"></p>
     <label class="f" for="code">6-digit code</label>
     <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')verify()">
+    <div id="remRow" hidden><label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:.92rem"><input id="rem" type="checkbox" style="width:auto;margin-top:4px"><span>Remember this computer for <b id="remDays"></b> days, so I don't need a code next time. <span class="mut">Do not tick this on a shared or public computer.</span></span></label></div>
     <button id="bVer" onclick="verify()">Sign in</button>
     <button class="sec" onclick="backToEmail()">Use another e-mail</button>
     <div id="m2" class="msg"></div>
@@ -208,14 +209,15 @@ function verify(){
   const code=$('code').value.trim(); msg('m2','');
   if(!/^\d{6}$/.test(code)) return msg('m2','Enter the 6-digit code.');
   $('bVer').disabled=true;
-  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); store.set('st_role',r.role); r.role==='student'?loadStudent(false):load(false); })
-    .withFailureHandler(e=>{ $('bVer').disabled=false; msg('m2',e.message); }).verifyCode(EMAIL,code);
+  const rem=!!($('rem')&&$('rem').checked&&INFO.rememberDays>0);
+  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); store.set('st_role',r.role); if(r.device) store.set('st_dev',r.device); else store.del('st_dev'); r.role==='student'?loadStudent(false):load(false); })
+    .withFailureHandler(e=>{ $('bVer').disabled=false; msg('m2',e.message); }).verifyCode(EMAIL,code,rem);
 }
 let leaveWarned=false;
 function signOut(){
   if(unsavedCount() && !leaveWarned){ leaveWarned=true; $('allSt').textContent='You have unsaved changes. Click "Sign out" again to leave without saving.'; return; }
   leaveWarned=false;
-  const t=T; T=''; D=null; store.del('st_tok'); store.del('st_role'); if(t) run().examinerLogout(t);
+  const t=T, dv=store.get('st_dev'); T=''; D=null; store.del('st_tok'); store.del('st_role'); store.del('st_dev'); if(t) run().examinerLogout(t); if(dv) run().forgetDevice(dv);
   $('list').innerHTML=''; $('em').value=''; msg('m1','You have signed out.',true); show('pLogin');
 }
 let STU={}, REPMSG={};
@@ -585,8 +587,16 @@ async function savePdf(){
 function doPrint(){ try{ window.print(); }catch(e){} }
 
 /* ---------- start ---------- */
-const saved=store.get('st_tok');
-if(saved){ T=saved; store.get('st_role')==='student' ? loadStudent(true) : load(true); } else show('pLogin');
+if(INFO.rememberDays>0){ $('remDays').textContent=INFO.rememberDays; $('remRow').hidden=false; }
+const saved=store.get('st_tok'), dev=store.get('st_dev');
+function startSaved(){ if(saved){ T=saved; store.get('st_role')==='student' ? loadStudent(true) : load(true); } else show('pLogin'); }
+if(dev && INFO.rememberDays>0){
+  show('pLogin'); msg('m1','Signing you in on this computer...',true);
+  run().withSuccessHandler(r=>{ msg('m1',''); T=r.token; store.set('st_tok',T); store.set('st_role',r.role); r.role==='student'?loadStudent(true):load(true); })
+    .withFailureHandler(e=>{ msg('m1','');
+      if(/sign in again/i.test(e.message)){ store.del('st_dev'); store.del('st_tok'); store.del('st_role'); show('pLogin'); }   // this computer is no longer remembered
+      else startSaved(); }).resumeDevice(dev);
+} else startSaved();
 </script>
 </body>
 </html>

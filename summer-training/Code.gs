@@ -18,9 +18,12 @@ const DEFAULTS = {
   contactDue: '',        // optional: last day/time for students to contact their examiner ('yyyy-MM-ddTHH:mm')
   reports: true,         // students may e-mail their report (PDF) to their examiner from the student page
   absentOption: false,   // examiners may mark a student as 'did not attend' (grade U, reason required); the admin switches this on/off
-  reportDue: ''          // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
+  reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
+  rememberDays: 30       // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
 };
 const REPORT_MAX_MB = 10;            // largest report (PDF) a student can send
+const DEVICE_HEADERS = ['Created (ms)', 'Expires (ms)', 'Token hash', 'Who', 'Role', 'Last used (ms)'];
+const DEVICE_MAX_PER_USER = 5;       // remembered computers per person; the oldest is dropped
 const REPORT_MAX_SENDS = 3;          // how many times one student can send a report per round (a corrected version counts too)
 const REPORT_HEADERS = ['Sent at', 'St.No.', 'Student', 'Examiner', 'Examiner e-mail', 'File', 'Size (KB)', 'Confirmation to student'];
 const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
@@ -61,7 +64,7 @@ function doGet(e) {
   const s = getSettings_();
   const t = HtmlService.createTemplateFromFile(admin ? 'Admin' : 'Index');
   t.info = JSON.stringify({ title: s.title, open: s.open, announcement: s.announcement, footer: s.footer,
-                            otpMinutes: OTP_MINUTES }).replace(/</g, '\\u003c');
+                            otpMinutes: OTP_MINUTES, rememberDays: s.rememberDays }).replace(/</g, '\\u003c');
   return t.evaluate().setTitle(admin ? 'Admin - ' + s.title : s.title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -113,6 +116,7 @@ function db_() {
   { const ah = ARCHIVE_HEADERS(), cell = ash.getRange(1, ah.length); if (cell.getValue() === '') cell.setValue(ah[ah.length - 1]); }   // older Sheets get the new last column title
   initSheet_(ss, 'Rounds', ROUND_HEADERS);
   initSheet_(ss, 'Reports', REPORT_HEADERS);
+  initSheet_(ss, 'Devices', DEVICE_HEADERS);
   return (_ss = ss);
 }
 function initSheet_(ss, name, headers) {
@@ -263,7 +267,7 @@ function requestCode(idRaw) {
   return { ok: true };
 }
 
-function verifyCode(idRaw, codeRaw) {
+function verifyCode(idRaw, codeRaw, remember) {
   const code = norm_(codeRaw), c = CacheService.getScriptCache(), bad = new Error('Invalid or expired code. Request a new one.');
   const id = parseId_(idRaw);
   if (!id) throw bad;
@@ -279,7 +283,10 @@ function verifyCode(idRaw, codeRaw) {
   const token = Utilities.getUuid();
   c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, id.type === 'email' ? id.key : 'no:' + id.key, SESSION_HOURS * 3600);
   audit_(id.ik, role === 'examiner' ? 'LOGIN' : 'LOGIN_STUDENT', '', '');
-  return { token: token, role: role };
+  const out = { token: token, role: role };
+  const days = getSettings_().rememberDays;
+  if (remember === true && days > 0) out.device = newDevice_(id.type === 'email' ? id.key : 'no:' + id.key, role, days);
+  return out;
 }
 function ex_(t) {
   const e = t && CacheService.getScriptCache().get('ex|' + t);
@@ -290,6 +297,67 @@ function stu_(t) {
   const e = t && CacheService.getScriptCache().get('stu|' + t);
   if (!e) throw new Error('Session expired. Please sign in again.');
   return e;
+}
+/* ---- 'Remember this computer': a long random token kept in the browser; only its hash is stored here ---- */
+function newDevice_(who, role, days) {
+  const tok = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_('Devices'), n = sh.getLastRow(), now = Date.now();
+    let rows = n > 1 ? sh.getRange(2, 1, n - 1, DEVICE_HEADERS.length).getValues() : [];
+    rows = rows.filter(r => Number(r[1]) > now);                                  // drop expired ones
+    const mine = rows.filter(r => r[3] === who).sort((a, b) => Number(a[0]) - Number(b[0]));
+    const drop = mine.slice(0, Math.max(0, mine.length - (DEVICE_MAX_PER_USER - 1)));   // keep room for the new one
+    rows = rows.filter(r => drop.indexOf(r) < 0);
+    rows.push([now, now + days * 86400000, hash_(tok), who, role, now]);
+    if (n > 1) sh.getRange(2, 1, n - 1, DEVICE_HEADERS.length).clearContent();
+    sh.getRange(2, 1, rows.length, DEVICE_HEADERS.length).setValues(rows);
+  } finally { lock.releaseLock(); }
+  audit_(who, 'DEVICE_REMEMBERED', '', days + ' days');
+  return tok;
+}
+function resumeDevice(devTok) {
+  const bad = new Error('Please sign in again.'), c = CacheService.getScriptCache();
+  const tok = String(devTok || '');
+  if (!/^[0-9a-f]{64}$/.test(tok) || getSettings_().rememberDays <= 0) throw bad;
+  if (Number(c.get('devfail') || 0) >= 30) throw bad;                           // brute-force brake (30 wrong tries per minute, all callers)
+  const sh = sheet_('Devices'), n = sh.getLastRow(), now = Date.now(), h = hash_(tok);
+  const rows = n > 1 ? sh.getRange(2, 1, n - 1, DEVICE_HEADERS.length).getValues() : [];
+  let at = -1;
+  for (let i = 0; i < rows.length; i++) if (rows[i][2] === h && Number(rows[i][1]) > now) { at = i; break; }
+  if (at < 0) { c.put('devfail', String(Number(c.get('devfail') || 0) + 1), 60); throw bad; }
+  const who = String(rows[at][3]), all = allStudents_();
+  const isNo = who.indexOf('no:') === 0;
+  const role = isNo ? (all.some(x => x.no === who.slice(3)) && getSettings_().studentAccess ? 'student' : '')   // still on the list? still allowed?
+                    : (roleOf_(who, all) === 'examiner' ? 'examiner' : '');
+  if (!role) throw bad;
+  const token = Utilities.getUuid();
+  c.put((role === 'examiner' ? 'ex|' : 'stu|') + token, who, SESSION_HOURS * 3600);
+  if (now - Number(rows[at][5]) > 3600000) sh.getRange(at + 2, 6).setValue(now);
+  audit_(isNo ? who.slice(3) : who, 'LOGIN_DEVICE', '', '');
+  return { token: token, role: role };
+}
+function forgetDevice(devTok) {
+  const tok = String(devTok || '');
+  if (!/^[0-9a-f]{64}$/.test(tok)) return true;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_('Devices'), n = sh.getLastRow(), h = hash_(tok);
+    if (n > 1) {
+      const rows = sh.getRange(2, 1, n - 1, DEVICE_HEADERS.length).getValues();
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i][2] === h) { sh.deleteRow(i + 2); break; }
+    }
+  } finally { lock.releaseLock(); }
+  return true;
+}
+function adminRevokeDevices(t) {
+  adm_(t);
+  const sh = sheet_('Devices'), n = sh.getLastRow();
+  if (n > 1) sh.getRange(2, 1, n - 1, DEVICE_HEADERS.length).clearContent();
+  audit_('admin', 'DEVICES_REVOKED', '', String(Math.max(0, n - 1)));
+  return Math.max(0, n - 1);
 }
 function examinerLogout(t) { if (t) { const c = CacheService.getScriptCache(); c.remove('ex|' + t); c.remove('stu|' + t); } return true; }
 
@@ -630,7 +698,8 @@ function adminSaveSettings(t, o) {
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, absentOption: !!o.absentOption };
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, absentOption: !!o.absentOption,
+              rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
