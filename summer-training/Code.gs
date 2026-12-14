@@ -31,6 +31,7 @@ const DEVICE_MAX_PER_USER = 5;       // remembered computers per person; the old
 const REPORT_MAX_SENDS = 3;          // how many times one student can send a report per round (a corrected version counts too)
 const REPORT_HEADERS = ['Sent at', 'St.No.', 'Student', 'Examiner', 'Examiner e-mail', 'File', 'Size (KB)', 'Confirmation to student'];
 const ROUND_HEADERS = ['Archived at', 'Round', 'Students', 'Complete', 'Finalized', 'Archived forms', 'Spreadsheet ID', 'Link', 'Page title', 'Due date'];
+const CODE_REQUESTS_PER_HOUR = 15;   // code requests per e-mail address or student number per hour (and 1 minute between two requests)
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
@@ -239,10 +240,10 @@ function roleOf_(email, all) {
 function requestCode(idRaw) {
   const id = parseId_(idRaw);
   if (!id) throw new Error('Enter a valid e-mail address or student number.');
-  const c = CacheService.getScriptCache(), cd = 'cd|' + hash_(id.ik), hr = 'hr|' + hash_(id.ik);
+  const c = CacheService.getScriptCache(), cd = 'cd|' + hash_(id.ik), hr = 'hq|' + hash_(id.ik);   // 'hq|' = the counter of this version (older counters are ignored)
   if (c.get(cd)) throw new Error('Please wait one minute before requesting another code.');
   const n = Number(c.get(hr) || 0);
-  if (n >= 5) throw new Error('Too many code requests. Try again in an hour.');
+  if (n >= CODE_REQUESTS_PER_HOUR) throw new Error('Too many code requests. Try again in an hour.');
   c.put(cd, '1', 60);
   c.put(hr, String(n + 1), 3600);
   const s = getSettings_(), all = allStudents_();
@@ -357,13 +358,13 @@ function forgetDevice(devTok) {
   } finally { lock.releaseLock(); }
   return true;
 }
-/** Admin help for someone locked out by "Too many code requests" (5 per hour): clears the counters for one e-mail or student number. */
+/** Admin help for someone locked out by "Too many code requests" (15 per hour): clears the counters for one e-mail or student number. */
 function adminResetLimit(t, idRaw) {
   adm_(t);
   const id = parseId_(idRaw);
   if (!id) throw new Error('Enter a valid e-mail address or student number.');
   const c = CacheService.getScriptCache(), h = hash_(id.ik);
-  ['cd|' + h, 'hr|' + h, 'otp|' + h].forEach(k => c.remove(k));
+  ['cd|' + h, 'hr|' + h, 'hq|' + h, 'otp|' + h].forEach(k => c.remove(k));
   audit_('admin', 'LIMIT_RESET', id.type === 'email' ? '' : id.key, id.type === 'email' ? id.key : '');
   return true;
 }

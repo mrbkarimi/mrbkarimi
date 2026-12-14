@@ -199,7 +199,7 @@
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <label class="f">"Remember this computer" on the sign-in page: number of days (0 = switched off, maximum 90). Examiners and students who tick it do not need a new code on that computer until the days are over or they click Sign out. Anyone using that computer meanwhile can open their page, so tell people not to tick it on shared computers.</label><input id="s_remd" type="number" min="0" max="90" step="1" style="max-width:120px">
       <button class="sec" id="bdev" onclick="revokeDevices()">Sign out all remembered computers</button>
-      <label class="f">Someone sees "Too many code requests"? (Each e-mail or student number can ask for 5 codes per hour.) Type the e-mail address or student number and click the button to let them try again now.</label>
+      <label class="f">Someone sees "Too many code requests"? (Each e-mail or student number can ask for 15 codes per hour, one per minute.) Type the e-mail address or student number and click the button to let them try again now.</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="s_rl" type="text" placeholder="e-mail address or student number" style="max-width:320px"><button class="sec" id="brl" onclick="resetLimit()" style="margin:0">Reset code limit</button></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
       <div id="smsg" class="msg"></div>
