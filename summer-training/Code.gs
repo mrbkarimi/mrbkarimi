@@ -357,6 +357,16 @@ function forgetDevice(devTok) {
   } finally { lock.releaseLock(); }
   return true;
 }
+/** Admin help for someone locked out by "Too many code requests" (5 per hour): clears the counters for one e-mail or student number. */
+function adminResetLimit(t, idRaw) {
+  adm_(t);
+  const id = parseId_(idRaw);
+  if (!id) throw new Error('Enter a valid e-mail address or student number.');
+  const c = CacheService.getScriptCache(), h = hash_(id.ik);
+  ['cd|' + h, 'hr|' + h, 'otp|' + h].forEach(k => c.remove(k));
+  audit_('admin', 'LIMIT_RESET', id.type === 'email' ? '' : id.key, id.type === 'email' ? id.key : '');
+  return true;
+}
 function adminRevokeDevices(t) {
   adm_(t);
   const sh = sheet_('Devices'), n = sh.getLastRow();

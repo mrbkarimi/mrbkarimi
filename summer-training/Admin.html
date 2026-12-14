@@ -199,6 +199,8 @@
       <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
       <label class="f">"Remember this computer" on the sign-in page: number of days (0 = switched off, maximum 90). Examiners and students who tick it do not need a new code on that computer until the days are over or they click Sign out. Anyone using that computer meanwhile can open their page, so tell people not to tick it on shared computers.</label><input id="s_remd" type="number" min="0" max="90" step="1" style="max-width:120px">
       <button class="sec" id="bdev" onclick="revokeDevices()">Sign out all remembered computers</button>
+      <label class="f">Someone sees "Too many code requests"? (Each e-mail or student number can ask for 5 codes per hour.) Type the e-mail address or student number and click the button to let them try again now.</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="s_rl" type="text" placeholder="e-mail address or student number" style="max-width:320px"><button class="sec" id="brl" onclick="resetLimit()" style="margin:0">Reset code limit</button></div>
       <button id="bs" onclick="saveSettings()">Save settings</button>
       <div id="smsg" class="msg"></div>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
@@ -380,6 +382,12 @@ function saveSettings(){
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
       dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,absentOption:$('s_abs').checked,rememberDays:$('s_remd').value,messages:$('s_msg').checked,messageEmail:$('s_msgm').checked});
+}
+function resetLimit(){
+  const v=$('s_rl').value.trim(), b=$('brl'); if(!v) return msg('smsg','Type an e-mail address or a student number first.');
+  b.disabled=true;
+  google.script.run.withSuccessHandler(()=>{ b.disabled=false; $('s_rl').value=''; msg('smsg','Done. '+v+' can ask for a code again now.',true); })
+    .withFailureHandler(e=>{ b.disabled=false; msg('smsg',e.message); }).adminResetLimit(T,v);
 }
 function revokeDevices(){
   const b=$('bdev'); if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Click again to confirm'; return msg('smsg','Everybody who ticked "Remember this computer" will need a new code. Click again to confirm.',true); }
