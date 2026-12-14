@@ -18,6 +18,9 @@
   button{padding:11px 18px;border:0;border-radius:9px;background:var(--pri);color:#fff;font:600 1rem inherit;cursor:pointer;margin-top:12px}
   button.sec{background:#e9edf8;color:var(--ink)} button:disabled{opacity:.5;cursor:not-allowed}
   .msg{margin-top:12px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .spin{display:inline-block;width:15px;height:15px;border:2.5px solid #b9c7e6;border-top-color:#1f5fbf;border-radius:50%;animation:spn .8s linear infinite;vertical-align:-3px;margin-right:9px}
+  @keyframes spn{to{transform:rotate(360deg)}}
+  .msg.busy{color:var(--ink);font-weight:600}
   .notice{background:var(--warn);border:1px solid #f0cf94;border-radius:10px;padding:11px 14px;margin-bottom:14px}
   .closed{background:#fdecea;border-color:#f3b4ae}
   .top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -115,6 +118,8 @@
     <div id="m1" class="msg"></div>
   </div>
 
+  <div class="card" id="pWait" hidden><div class="msg busy" id="waitTxt" style="margin:0;font-size:1.05rem"></div></div>
+
   <div class="card" id="pCode" hidden>
     <h2 style="margin:0 0 6px;font-size:1.1rem">Enter your code</h2>
     <p id="sentNote" class="mut" style="margin:0"></p>
@@ -188,30 +193,33 @@ let T = '', EMAIL = '', D = null, SKEW = 0;
 document.title = INFO.title; $('title').textContent = INFO.title;
 if(INFO.footer){ const sp=document.createElement('span'); sp.textContent=INFO.footer; $('foot').appendChild(sp); $('foot').hidden=false; }
 
-function show(id){ ['pLogin','pCode','pApp','pStu'].forEach(p => $(p).hidden = p !== id); }
+function show(id){ ['pLogin','pCode','pApp','pStu','pWait'].forEach(p => $(p).hidden = p !== id); if(id!=='pCode') msg('m2',''); }
 function msg(id, m, ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(ok?'ok':'err'); }
+/* a spinner with a short text, so people can see that something is happening */
+function busy(id, m){ const e=$(id); e.className='msg busy'; e.innerHTML='<span class="spin"></span>'; e.appendChild(document.createTextNode(m)); }
+function wait(m){ show('pWait'); $('waitTxt').innerHTML='<span class="spin"></span>'; $('waitTxt').appendChild(document.createTextNode(m)); }
 
 /* ---------- sign in ---------- */
 function sendCode(){
   const email=$('em').value.trim(); msg('m1','');
   const isMail=email.indexOf('@')>=0;
   if(isMail ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) : !/^[A-Za-z0-9]{4,20}$/.test(email)) return msg('m1','Enter a valid e-mail address or student number.');
-  $('bSend').disabled=true;
-  run().withSuccessHandler(()=>{ $('bSend').disabled=false; EMAIL=email;
+  $('bSend').disabled=true; $('bSend').textContent='Sending...'; busy('m1','Sending your code... this can take a few seconds.');
+  run().withSuccessHandler(()=>{ $('bSend').disabled=false; $('bSend').textContent='Send me a code'; msg('m1',''); EMAIL=email;
       $('sentNote').textContent = isMail
         ? 'If '+email+' is registered, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too. Students: please go back and enter your student number instead.'
         : 'If student number '+email+' is registered, a code has been sent to the e-mail address(es) in the student list (valid '+INFO.otpMinutes+' minutes). Check your university e-mail, your second e-mail and the junk/spam folder.';
       $('code').value=''; msg('m2',''); show('pCode'); $('code').focus(); })
-    .withFailureHandler(e=>{ $('bSend').disabled=false; msg('m1',e.message); }).requestCode(email);
+    .withFailureHandler(e=>{ $('bSend').disabled=false; $('bSend').textContent='Send me a code'; msg('m1',e.message); }).requestCode(email);
 }
 function backToEmail(){ show('pLogin'); }
 function verify(){
   const code=$('code').value.trim(); msg('m2','');
   if(!/^\d{6}$/.test(code)) return msg('m2','Enter the 6-digit code.');
-  $('bVer').disabled=true;
+  $('bVer').disabled=true; $('bVer').textContent='Signing in...'; busy('m2','Checking your code...');
   const rem=!!($('rem')&&$('rem').checked&&INFO.rememberDays>0);
-  run().withSuccessHandler(r=>{ $('bVer').disabled=false; T=r.token; store.set('st_tok',T); store.set('st_role',r.role); if(r.device) store.set('st_dev',r.device); else store.del('st_dev'); r.role==='student'?loadStudent(false):load(false); })
-    .withFailureHandler(e=>{ $('bVer').disabled=false; msg('m2',e.message); }).verifyCode(EMAIL,code,rem);
+  run().withSuccessHandler(r=>{ $('bVer').disabled=false; $('bVer').textContent='Sign in'; T=r.token; store.set('st_tok',T); store.set('st_role',r.role); if(r.device) store.set('st_dev',r.device); else store.del('st_dev'); wait(r.role==='student'?'Signed in. Loading your page...':'Signed in. Loading your students...'); r.role==='student'?loadStudent(false):load(false); })
+    .withFailureHandler(e=>{ $('bVer').disabled=false; $('bVer').textContent='Sign in'; msg('m2',e.message); }).verifyCode(EMAIL,code,rem);
 }
 let leaveWarned=false;
 function signOut(){
@@ -589,11 +597,11 @@ function doPrint(){ try{ window.print(); }catch(e){} }
 /* ---------- start ---------- */
 if(INFO.rememberDays>0){ $('remDays').textContent=INFO.rememberDays; $('remRow').hidden=false; }
 const saved=store.get('st_tok'), dev=store.get('st_dev');
-function startSaved(){ if(saved){ T=saved; store.get('st_role')==='student' ? loadStudent(true) : load(true); } else show('pLogin'); }
+function startSaved(){ if(saved){ T=saved; wait('Loading...'); store.get('st_role')==='student' ? loadStudent(true) : load(true); } else show('pLogin'); }
 if(dev && INFO.rememberDays>0){
-  show('pLogin'); msg('m1','Signing you in on this computer...',true);
-  run().withSuccessHandler(r=>{ msg('m1',''); T=r.token; store.set('st_tok',T); store.set('st_role',r.role); r.role==='student'?loadStudent(true):load(true); })
-    .withFailureHandler(e=>{ msg('m1','');
+  wait('Signing you in on this computer...');
+  run().withSuccessHandler(r=>{ T=r.token; store.set('st_tok',T); store.set('st_role',r.role); r.role==='student'?loadStudent(true):load(true); })
+    .withFailureHandler(e=>{
       if(/sign in again/i.test(e.message)){ store.del('st_dev'); store.del('st_tok'); store.del('st_role'); show('pLogin'); }   // this computer is no longer remembered
       else startSaved(); }).resumeDevice(dev);
 } else startSaved();

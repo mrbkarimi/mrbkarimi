@@ -19,6 +19,9 @@
   .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap} .tabs button{margin:0;background:#e9edf8;color:var(--ink)} .tabs button.on{background:var(--pri);color:#fff}
   .tabs button.out{margin-left:auto;background:#fff;color:var(--err);border:1px solid var(--err)}
   .msg{margin-top:10px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .spin{display:inline-block;width:15px;height:15px;border:2.5px solid #b9c7e6;border-top-color:#1f5fbf;border-radius:50%;animation:spn .8s linear infinite;vertical-align:-3px;margin-right:9px}
+  @keyframes spn{to{transform:rotate(360deg)}}
+  .msg.busy{color:var(--ink);font-weight:600}
   table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
   th{background:#f0f3fb;position:sticky;top:0} td.wrap,th.wrap{white-space:normal;min-width:180px}
   .tw{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
@@ -223,10 +226,11 @@ function msg(id,m,ok){ const e=$(id); e.textContent=m||''; e.className='msg '+(o
 function tab(n){ ['ov','im','ad','rd','se'].forEach(x=>{ $('p_'+x).hidden=x!==n; $('t_'+x).className=x===n?'on':''; }); $('p_ar').hidden=n!=='ov'; }
 function guard(btn,id){ return e=>{ if(btn) btn.disabled=false; const m=(e&&e.message)||'Error'; msg(id,m); if(/Session expired/.test(m)){ T=''; $('app').hidden=true; $('login').hidden=false; } }; }
 
+function busy(id,m){ const e=$(id); e.className='msg busy'; e.innerHTML='<span class="spin"></span>'; e.appendChild(document.createTextNode(m)); }
 function login(){
-  $('bl').disabled=true; msg('lmsg','');
-  google.script.run.withSuccessHandler(t=>{ T=t; $('bl').disabled=false; $('pw').value=''; $('login').hidden=true; $('app').hidden=false; load(); })
-    .withFailureHandler(e=>{ $('bl').disabled=false; msg('lmsg',e.message); }).adminLogin($('pw').value);
+  $('bl').disabled=true; $('bl').textContent='Logging in...'; busy('lmsg','Logging in...');
+  google.script.run.withSuccessHandler(t=>{ T=t; $('bl').disabled=false; $('bl').textContent='Log in'; msg('lmsg',''); $('pw').value=''; $('login').hidden=true; $('app').hidden=false; busy('rmmsg','Loading the data...'); load(); })
+    .withFailureHandler(e=>{ $('bl').disabled=false; $('bl').textContent='Log in'; msg('lmsg',e.message); }).adminLogin($('pw').value);
 }
 function logout(){
   const t=T; T=''; D=null; google.script.run.adminLogout(t);
@@ -236,7 +240,7 @@ function logout(){
 function load(){
   google.script.run.withSuccessHandler(d=>{
       if(!d){ return msg('rmmsg','The server sent no data. Refresh the page. If it keeps happening, tell the developer.'); }
-      try{ D=d; render(); }catch(e){ msg('rmmsg','The page could not show the data: '+e.message+'. Refresh the page.'); }
+      try{ D=d; render(); msg('rmmsg',''); }catch(e){ msg('rmmsg','The page could not show the data: '+e.message+'. Refresh the page.'); }
     })
     .withFailureHandler(e=>{ guard(null,'rmmsg')(e); }).adminOverview(T);
 }
