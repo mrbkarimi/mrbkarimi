@@ -42,6 +42,10 @@
   summary::-webkit-details-marker{display:none}
   summary .no{font:700 .95rem monospace;background:#eef2fb;padding:2px 8px;border-radius:6px}
   summary .nm{font-weight:600;flex:1;min-width:160px} summary .sm{color:var(--mut);font-size:.9rem}
+  details.stu[open]>summary{background:#eaf7ee;border-bottom:1px solid #b9e0c4}   /* the student whose page is open */
+  details.stu[open]>summary .nm{color:var(--ok)}
+  details.stu[open]>summary .no{background:#d4efdc;color:var(--ok)}
+  @media print{details.stu[open]>summary{background:none}}
   .chip{font-size:.78rem;font-weight:700;padding:2px 10px;border-radius:20px}
   .chip.done{background:#e3f4e8;color:var(--ok)} .chip.prog{background:#fff1d6;color:#9a6200} .chip.new{background:#eceff6;color:#556}
   .chip.unsaved{background:#fde3e1;color:var(--err)} .chip.finc{background:#dbe7ff;color:#1f4f99}
