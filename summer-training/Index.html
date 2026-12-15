@@ -406,7 +406,7 @@ function render(){
   SKEW=D.serverNow-Date.now();
   $('exName').textContent=D.name; $('exEmail').textContent=D.email;
   let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
-  if(D.dueText) a+='<div class="notice'+(D.open?'':' closed')+'"><b>Due date:</b> '+esc(D.dueText)+'<br><span class="cnt" id="cnt"></span></div>';
+  if(D.dueText&&!(D.dates&&D.dates.length)) a+='<div class="notice'+(D.open?'':' closed')+'"><b>Due date:</b> '+esc(D.dueText)+'<br><span class="cnt" id="cnt"></span></div>';   // the Important dates box already shows the due date with its own countdown
   if(D.dates&&D.dates.length) a+='<div class="notice dates"><b>Important dates</b><ul style="margin:6px 0 0 18px;padding:0">'+D.dates.map(x=>'<li><b>'+esc(x.date)+'</b> &mdash; '+esc(x.label)+' <span class="dcnt" data-ms="'+x.ms+'"></span></li>').join('')+'</ul></div>';
   if(!D.open) a+='<div class="notice closed"><b>'+esc(D.reason||'Grade entry is closed.')+'</b> You can view the list but not save changes'+(D.students.some(x=>x.late)?', except for the students marked grade I, who can still be completed until the I-to-U date':'')+'.</div>';
   $('ann').innerHTML=a;
