@@ -247,6 +247,7 @@ function repBox(x,d){
   if(!d.reportsOn) return '';
   const r=x.report||{}, id=esc(x.no);
   let h='<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><div class="mut">Your report (PDF)</div>';
+  if(d.reportNote) h+='<div class="notice" style="margin:8px 0 6px;white-space:pre-line"><b>'+esc(d.reportNote)+'</b></div>';
   h+='<div style="margin-top:4px">'+(r.sends?'Sent <b>'+esc(r.sends)+'</b> time'+(r.sends>1?'s':'')+'. Last: '+esc(r.last)+' ('+esc(r.lastFile)+').':'Not sent yet.')+'</div>';
   if(d.reportDueText) h+='<div style="margin-top:4px"><b>Send your report before:</b> '+esc(d.reportDueText)+'</div>';
   if(r.open){

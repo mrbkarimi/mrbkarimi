@@ -20,6 +20,7 @@ const DEFAULTS = {
   absentOption: false,   // examiners may mark a student as 'did not attend' (grade U, reason required); the admin switches this on/off
   incompleteOption: false, // examiners may give a student the grade I (incomplete; reason required); the admin switches this on/off
   reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
+  reportNote: 'Please note: this upload is only to check the format, content and other details of your report. It is NOT the final submission. The final submission will be made during the interview.',   // shown to students above the report box, and added to the report e-mails (empty = none)
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
   messageEmail: true     // ... and the student also gets it by e-mail (replies go to the examiner)
@@ -388,7 +389,7 @@ function getMyExaminer(t) {
   if (!mine.length) throw new Error('You are not in the student list any more.');
   const cd = localMs_(s.contactDue), log = reportLog_(), ml = s.messages ? msgLog_() : [];
   const out = { title: s.title, note: s.studentNote, contactDueMs: cd, contactDueText: dueText_(cd), serverNow: Date.now(),
-           msgsOn: !!s.messages, reportsOn: !!s.reports, reportDueText: dueText_(localMs_(s.reportDue)), reportMaxMB: REPORT_MAX_MB, reportMaxSends: REPORT_MAX_SENDS,
+           msgsOn: !!s.messages, reportsOn: !!s.reports, reportNote: s.reportNote, reportDueText: dueText_(localMs_(s.reportDue)), reportMaxMB: REPORT_MAX_MB, reportMaxSends: REPORT_MAX_SENDS,
            students: mine.map(x => {
              const info = reportInfo_(x.no, log), st = reportState_(s, x, info);
              return { no: x.no, first: x.first, last: x.last, examiner: x.examiner, examinerEmail: x.exEmail,
@@ -529,6 +530,7 @@ function sendReport(t, noRaw, fileRaw, b64) {
       body: 'Dear ' + (st.examiner || 'Examiner') + ',\n\n' + name + ' (student number ' + no + ') has sent the summer training report (PDF, attached).\n\n' +
             'File: ' + fname + ' (' + kb + ' KB)\nSent: ' + at + '\nThis is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + ' allowed.\n\n' +
             'To send your comments to the student, simply reply to this e-mail: the reply goes to the student' + (addrs.length ? ' (' + addrs.join(' and ') + ')' : '') + '.\n\n' +
+            (s.reportNote ? s.reportNote + '\n\n' : '') +
             '(Automatic message of the summer training system. Only the allocated examiner receives the report.)' };
     if (mine) msg.replyTo = mine;
     try {
@@ -545,7 +547,7 @@ function sendReport(t, noRaw, fileRaw, b64) {
       try {
         MailApp.sendEmail(mine, 'Summer training - your report was sent to your examiner',
           'Dear ' + name + ',\n\nYour report (' + fname + ', ' + kb + ' KB) was sent to your examiner ' + st.examiner + ' (' + st.exEmail + ') on ' + at + '.\n' +
-          'This is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + '. Your examiner can reply to you by e-mail with comments.\n\nPlease keep your own copy of the report.');
+          'This is send ' + sendNo + ' of ' + REPORT_MAX_SENDS + '. Your examiner can reply to you by e-mail with comments.\n\n' + (s.reportNote ? s.reportNote + '\n\n' : '') + 'Please keep your own copy of the report.');
         confirmed = true;
       } catch (e) {}
     }
@@ -793,7 +795,7 @@ function adminSaveSettings(t, o) {
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
               messages: !!o.messages, messageEmail: !!o.messageEmail };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
