@@ -20,6 +20,7 @@ const DEFAULTS = {
   absentOption: false,   // examiners may mark a student as 'did not attend' (grade U, reason required); the admin switches this on/off
   incompleteOption: false, // examiners may give a student the grade I (incomplete; reason required); the admin switches this on/off
   reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
+  incToUDate: '',        // optional: from this moment every grade I (incomplete) is changed to U automatically ('yyyy-MM-ddTHH:mm'; empty = never)
   reportNote: 'Please note: this upload is only to check the format, content and other details of your report. It is NOT the final submission. The final submission will be made during the interview.',   // shown to students above the report box, and added to the report e-mails (empty = none)
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
@@ -58,12 +59,12 @@ const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
 const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, EMAIL2: 7,
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
-            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36, INCOMPLETE: 37 };   // R1..R1+10 = the 11 ratings
-const NCOLS = 37;
+            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36, INCOMPLETE: 37, HADI: 38 };   // R1..R1+10 = the 11 ratings
+const NCOLS = 38;
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
-  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)', 'Absent (did not attend)', 'Incomplete (I)'];
+  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)', 'Absent (did not attend)', 'Incomplete (I)', 'Had grade I (may finish until the I-to-U date)'];
 
 /* ===================== web entry ===================== */
 function doGet(e) {
@@ -104,8 +105,15 @@ function dueText_(ms) {
 function windowState_(s) {
   if (!s.open) return { open: false, reason: 'Grade entry is closed by the administrator.' };
   const d = dueMs_(s);
-  if (s.lockAfterDue && d !== null && Date.now() > d) return { open: false, reason: 'The due date has passed, so grade entry is closed. Contact the administrator.' };
+  if (s.lockAfterDue && d !== null && Date.now() > d) return { open: false, dueOnly: true, reason: 'The due date has passed, so grade entry is closed. Contact the administrator.' };
   return { open: true, reason: '' };
+}
+/** After the due date a student who has had the grade I may still be completed until the I-to-U date. */
+function lateOk_(s, w, st) {
+  if (w.open) return true;
+  if (!w.dueOnly || !st || !st.hadI) return false;
+  const iu = localMs_(s.incToUDate);
+  return iu !== null && Date.now() < iu;
 }
 /** Column of 'Finalized (signed) at' in an 'Archived forms' row (3 extra columns in front of the export columns). */
 function archFinIdx_() { return 3 + exportHeaders_().indexOf('Finalized (signed) at'); }
@@ -151,7 +159,7 @@ function setup() {
   Logger.log('Database: ' + db_().getUrl());
   Logger.log('Admin password set: ' + !!PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD'));
   Logger.log('E-mails you can still send today: ' + MailApp.getRemainingDailyQuota());
-  try { const s = getSettings_(); ensureReminderTrigger_(s.reminders && !!s.dueDate); Logger.log('Daily reminder scheduled: ' + hasTrigger_()); }
+  try { const s = getSettings_(); ensureReminderTrigger_(s.reminders && !!s.dueDate); ensureIncTrigger_(!!s.incToUDate); Logger.log('Daily reminder scheduled: ' + hasTrigger_()); }
   catch (e) { Logger.log('Reminder trigger problem: ' + e.message); }
 }
 
@@ -184,7 +192,9 @@ function rowToStudent_(r, row) {
   s.waiting = ap.length > 0 && !s.finalized;           // sent for jury approval, not all approvals in yet
   s.absent = String(r[35] || '').toUpperCase() === 'YES';   // examiner marked: did not attend (grade U, reason in Notes)
   s.incomplete = String(r[36] || '').toUpperCase() === 'YES';   // examiner gave the grade I (incomplete; reason in Notes)
-  s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? (!!s.notes && s.grade === 'I') :
+  s.hadI = s.incomplete || String(r[37] || '').toUpperCase() === 'YES';   // has had the grade I: may still be completed after the due date, until the I-to-U date
+  s.incU = s.incomplete && s.grade === 'U';                      // the I was changed to U automatically after the deadline
+  s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? (!!s.notes && (s.grade === 'I' || s.grade === 'U')) :
                (RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                 s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook);
   return s;
@@ -568,16 +578,18 @@ function priorConfirmed_() {
   return m;
 }
 function getMyStudents(t) {
-  const email = ex_(t), s = getSettings_(), w = windowState_(s), d = dueMs_(s);
+  const email = ex_(t);
+  try { applyIncToU_(); } catch (e) { /* the daily trigger will try again */ }
+  const s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const all = allStudents_(), nameBy = nameMap_(all);
   const mine = all.filter(x => x.exEmail === email).sort((a, b) => a.no < b.no ? -1 : a.no > b.no ? 1 : 0);   // by student number
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
-           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, msgOn: !!s.messages,
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, msgOn: !!s.messages, dates: importantDates_(s),
            required: requiredFor_(email),
            others: Object.keys(nameBy).filter(e => e !== email).map(e => ({ email: e, name: nameBy[e] })),
-           toApprove: all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email)).map(x => pubForm_(x, nameBy)),
-           students: (function () { const pm = priorConfirmed_(), ml = msgLog_(); return mine.map(x => { const o = pubForm_(x, nameBy); o.prior = (pm[x.no] || []).map(p => ({ examiner: p.examiner, at: p.at, you: p.exEmail === email })); o.msgs = msgsOf_(ml, x.no, email); return o; }); })(),
+           toApprove: all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email)).map(x => { const o = pubForm_(x, nameBy); o.late = !w.open && lateOk_(s, w, x); return o; }),
+           students: (function () { const pm = priorConfirmed_(), ml = msgLog_(); return mine.map(x => { const o = pubForm_(x, nameBy); o.prior = (pm[x.no] || []).map(p => ({ examiner: p.examiner, at: p.at, you: p.exEmail === email })); o.msgs = msgsOf_(ml, x.no, email); o.late = !w.open && lateOk_(s, w, x); return o; }); })(),
            items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })) };
 }
 
@@ -606,7 +618,7 @@ function computeMarks_(rt) {
 
 function saveStudent(t, noRaw, f) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
-  if (!w.open) throw new Error(w.reason);
+  if (!w.open && !w.dueOnly) throw new Error(w.reason);
   const no = normNo_(noRaw);
   f = f || {};
   const absent = f.absent === true || String(f.absent || '').toUpperCase() === 'YES';   // "did not attend": grade U, no ratings
@@ -658,12 +670,15 @@ function saveStudent(t, noRaw, f) {
       ', so it cannot be changed. Ask the administrator to reopen it if it must be corrected.');
     if (sh.getRange(row, C.APPR, 1, 1).getValue()) throw new Error('This form has been sent for jury approval, so it is locked. Withdraw the request first if you need to change it.');
     const wasAbsent = String(sh.getRange(row, C.ABSENT, 1, 1).getValue()).toUpperCase() === 'YES';
+    if (!w.open && !lateOk_(s, w, rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row))) throw new Error(w.reason);
     if (absent && !s.absentOption && !wasAbsent) throw new Error('Marking a student as absent is not switched on by the administrator.');
     const wasInc = String(sh.getRange(row, C.INCOMPLETE, 1, 1).getValue()).toUpperCase() === 'YES';
     if (incomplete && !s.incompleteOption && !wasInc) throw new Error('The grade I (incomplete) is not switched on by the administrator.');
+    if (incomplete) { const iu = localMs_(s.incToUDate); if (iu !== null && Date.now() >= iu) throw new Error('Not saved. The date for changing grade I to U (' + dueText_(iu) + ') has passed, so grade I can no longer be given. Untick "Grade I" and enter the real grade, or tick "did not attend".'); }
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.ABSENT, 1, 1).setValue(absent ? 'YES' : '');
     sh.getRange(row, C.INCOMPLETE, 1, 1).setValue(incomplete ? 'YES' : '');
+    if (incomplete) sh.getRange(row, C.HADI, 1, 1).setValue('YES');
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k])]);
     audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
@@ -675,13 +690,14 @@ function saveStudent(t, noRaw, f) {
  *  are chosen from the examiner list. The form is locked from now on. With 1 approval needed it is confirmed at once. */
 function submitForApproval(t, noRaw, invitedRaw) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
-  if (!w.open) throw new Error(w.reason);
+  if (!w.open && !w.dueOnly) throw new Error(w.reason);
   const no = normNo_(noRaw);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const all = allStudents_(), st = all.filter(x => x.no === no && x.exEmail === email)[0];
     if (!st) throw new Error('Student not found in your list.');
+    if (!lateOk_(s, w, st)) throw new Error(w.reason);
     if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + '.');
     if (st.approvals.length) throw new Error('This form has already been sent for jury approval.');
     if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be sent for approval.');
@@ -703,7 +719,7 @@ function submitForApproval(t, noRaw, invitedRaw) {
 /** Jury member: approve a form that was sent to you. When the last needed approval arrives the form is confirmed. */
 function approveStudent(t, noRaw, confirmed) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
-  if (!w.open) throw new Error(w.reason);
+  if (!w.open && !w.dueOnly) throw new Error(w.reason);
   if (confirmed !== true) throw new Error('Tick the box to confirm that you have reviewed this evaluation and approve it.');
   const no = normNo_(noRaw);
   const lock = LockService.getScriptLock();
@@ -711,6 +727,7 @@ function approveStudent(t, noRaw, confirmed) {
   try {
     const all = allStudents_(), st = all.filter(x => x.no === no)[0], nameBy = nameMap_(all);
     if (!st) throw new Error('Student not found.');
+    if (!lateOk_(s, w, st)) throw new Error(w.reason);
     if (st.finalized || !st.approvals.length) throw new Error('This form is not waiting for approval.');
     if (st.invited.indexOf(email) < 0) throw new Error('You were not asked to approve this form.');
     if (st.approvals.some(a => a.e === email)) throw new Error('You have already approved this form.');
@@ -725,13 +742,14 @@ function approveStudent(t, noRaw, confirmed) {
 /** Examiner: take back a form that is still waiting for approval (wrong jury member, or a correction is needed). */
 function withdrawApproval(t, noRaw) {
   const email = ex_(t), s = getSettings_(), w = windowState_(s);
-  if (!w.open) throw new Error(w.reason);
+  if (!w.open && !w.dueOnly) throw new Error(w.reason);
   const no = normNo_(noRaw);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const all = allStudents_(), st = all.filter(x => x.no === no && x.exEmail === email)[0];
     if (!st) throw new Error('Student not found in your list.');
+    if (!lateOk_(s, w, st)) throw new Error(w.reason);
     if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + ', so it cannot be withdrawn. Ask the administrator to reopen it.');
     if (!st.approvals.length) throw new Error('This form has not been sent for approval.');
     const sh = sheet_('Students');
@@ -765,6 +783,7 @@ function adm_(t) { if (!t || !CacheService.getScriptCache().get('adm_' + t)) thr
 
 function adminOverview(t) {
   adm_(t);
+  try { applyIncToU_(); } catch (e) { /* trigger retries */ }
   const st = allStudents_(), ex = {};
   st.forEach(s => {
     const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0, final: 0, need: requiredFor_(s.exEmail) };
@@ -786,7 +805,8 @@ function adminOverview(t) {
 
 function adminSaveSettings(t, o) {
   adm_(t);
-  const due = norm_(o.dueDate), contactDue = norm_(o.contactDue), reportDue = norm_(o.reportDue);
+  const due = norm_(o.dueDate), contactDue = norm_(o.contactDue), reportDue = norm_(o.reportDue), incToU = norm_(o.incToUDate);
+  if (incToU && !validDue_(incToU)) throw new Error('The date for changing grade I to U is not valid.');
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   if (reportDue && !validDue_(reportDue)) throw new Error('The last day to send the report is not valid.');
   if (contactDue && !validDue_(contactDue)) throw new Error('The date for students to contact their examiner is not valid.');
@@ -795,13 +815,14 @@ function adminSaveSettings(t, o) {
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, incToUDate: incToU, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
               messages: !!o.messages, messageEmail: !!o.messageEmail };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
   catch (e) { trigger = { ok: false, msg: String(e.message || e) }; }
+  try { ensureIncTrigger_(!!s.incToUDate); } catch (e) { if (trigger.ok) trigger = { ok: false, msg: String(e.message || e) }; }
   return { settings: s, trigger: trigger, scheduled: hasTrigger_() };
 }
 
@@ -814,6 +835,46 @@ function ensureReminderTrigger_(on) {
   if (on && !ts.length) ScriptApp.newTrigger('dailyReminders').timeBased().everyDays(1).atHour(REMINDER_HOUR).create();
   if (!on) ts.forEach(x => ScriptApp.deleteTrigger(x));
 }
+/* ===================== automatic I -> U ===================== */
+function ensureIncTrigger_(on) {
+  const ts = ScriptApp.getProjectTriggers().filter(x => x.getHandlerFunction() === 'dailyIncToU');
+  if (on && !ts.length) ScriptApp.newTrigger('dailyIncToU').timeBased().everyDays(1).atHour(REMINDER_HOUR).create();
+  if (!on) ts.forEach(x => ScriptApp.deleteTrigger(x));
+}
+/** Changes every grade I to U once the admin's date has passed. Safe to call often: it does nothing before the date or when no I is left.
+ *  Runs from a daily trigger and also whenever an examiner page or the admin overview is loaded, so it does not depend on the trigger alone. */
+function applyIncToU_() {
+  const s = getSettings_(), at = localMs_(s.incToUDate);
+  if (at === null || Date.now() < at) return 0;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = sheet_('Students'), list = studentsOf_(sh).filter(x => x.incomplete && x.grade === 'I');
+    if (!list.length) return 0;
+    const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), when = dueText_(at);
+    list.forEach(x => {
+      const note = (x.notes ? x.notes + '\n' : '') + '[Automatic: grade I was changed to U on ' + stamp + ' because the date for completing grade I (' + when + ') had passed.]';
+      sh.getRange(x.row, C.TOTAL, 1, 1).setValue('');
+      sh.getRange(x.row, C.GRADE, 1, 1).setValue('U');
+      sh.getRange(x.row, C.NOTES, 1, 1).setValue(safe_(note));
+      audit_('system', 'AUTO_I_TO_U', x.no, 'examiner ' + x.exEmail + '; date ' + s.incToUDate);
+    });
+    return list.length;
+  } finally { lock.releaseLock(); }
+}
+/** Daily trigger. */
+function dailyIncToU() { return { changed: applyIncToU_() }; }
+
+/** The dates shown to examiners (only the ones the admin has set), in the order of the process. */
+function importantDates_(s) {
+  const tz = Session.getScriptTimeZone(), out = [];
+  const add = (ms, label) => { if (ms !== null) out.push({ ms: ms, date: Utilities.formatDate(new Date(ms), tz, 'd MMMM yyyy'), label: label }); };
+  if (s.reports) add(localMs_(s.reportDue), 'Students send their report to be checked for format and for any missing document.');
+  add(dueMs_(s), 'Grade submission (S, I or U).');
+  if (s.incompleteOption) add(localMs_(s.incToUDate), 'Every grade I that is still open is changed to U automatically.');
+  return out;
+}
+
 function dayDiff_(dueMs, nowMs) {
   const tz = Session.getScriptTimeZone();
   const d = Utilities.formatDate(new Date(dueMs), tz, 'yyyy-MM-dd'), n = Utilities.formatDate(new Date(nowMs), tz, 'yyyy-MM-dd');
