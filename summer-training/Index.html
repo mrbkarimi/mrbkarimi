@@ -59,6 +59,9 @@
   .req{color:var(--err);font-style:normal;margin-left:2px}
   .miss{border-color:var(--err)!important;background:#fff5f5!important}
   .cnt{font-weight:700}
+  .dcnt{display:inline-block;margin-left:4px;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .dcnt.left{background:#fde9c8;color:#7a4a00}
+  .dcnt.past{background:#e5e7eb;color:#5b6472;text-decoration:line-through}
   .sep{grid-column:1/-1;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut);margin-top:10px;letter-spacing:.04em}
   .saverow{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .saverow .st{font-size:.88rem;color:var(--mut)} .saverow .st.err{color:var(--err);font-weight:600}
   /* evaluation form (rating table) */
@@ -384,7 +387,14 @@ function sendMsg(c){
     .withFailureHandler(e=>{ btn.disabled=false; if(/Session expired/.test(e.message)){ T=''; store.del('st_tok'); show('pLogin'); msg('m1',e.message); } else { st.className='mst err'; st.textContent=e.message; } })
     .sendStudentMessage(T,no,text);
 }
+function leftTxt(ms){
+  const left=ms-(Date.now()+SKEW);
+  if(left<=0) return 'passed';
+  const m=Math.floor(left/60000), d=Math.floor(m/1440), h=Math.floor(m%1440/60);
+  return (d?d+' day'+(d>1?'s ':' '):'')+h+' h '+(m%60)+' min left';
+}
 function tick(){
+  document.querySelectorAll('.dcnt').forEach(e=>{ const t=leftTxt(Number(e.dataset.ms)); e.textContent=t; e.className='dcnt '+(t==='passed'?'past':'left'); });
   const c=$('cnt'); if(!c||!D||!D.dueMs) return;
   const left=D.dueMs-(Date.now()+SKEW);
   if(left<=0){ c.textContent='The due date has passed.'; return; }
@@ -397,7 +407,7 @@ function render(){
   $('exName').textContent=D.name; $('exEmail').textContent=D.email;
   let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
   if(D.dueText) a+='<div class="notice'+(D.open?'':' closed')+'"><b>Due date:</b> '+esc(D.dueText)+'<br><span class="cnt" id="cnt"></span></div>';
-  if(D.dates&&D.dates.length) a+='<div class="notice dates"><b>Important dates</b><ul style="margin:6px 0 0 18px;padding:0">'+D.dates.map(x=>'<li><b>'+esc(x.date)+'</b> &mdash; '+esc(x.label)+'</li>').join('')+'</ul></div>';
+  if(D.dates&&D.dates.length) a+='<div class="notice dates"><b>Important dates</b><ul style="margin:6px 0 0 18px;padding:0">'+D.dates.map(x=>'<li><b>'+esc(x.date)+'</b> &mdash; '+esc(x.label)+' <span class="dcnt" data-ms="'+x.ms+'"></span></li>').join('')+'</ul></div>';
   if(!D.open) a+='<div class="notice closed"><b>'+esc(D.reason||'Grade entry is closed.')+'</b> You can view the list but not save changes'+(D.students.some(x=>x.late)?', except for the students marked grade I, who can still be completed until the I-to-U date':'')+'.</div>';
   $('ann').innerHTML=a;
   $('list').innerHTML=D.students.map(card).join('');
