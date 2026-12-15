@@ -80,7 +80,7 @@
   .absbox input{width:auto;margin-top:3px}
   details.isabs .rates,details.isabs .result,details.isabs .grid>label:not(.wide),details.isabs .grid>.sep{opacity:.35;pointer-events:none}
   .result{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:10px 14px;background:#f1f4fb;border-radius:10px;font-weight:600}
-  .result b{font-size:1.15rem} .gS{color:var(--ok)} .gU{color:var(--err)}
+  .result b{font-size:1.15rem} .gS{color:var(--ok)} .gU{color:var(--err)} .gI{color:#9a6200}
   @media(max-width:620px){.rhead,.rrow{grid-template-columns:1fr repeat(5,36px)}}
 
   /* printable evaluation form */
@@ -323,7 +323,7 @@ function status(s){
   if(s.finalized) return ['Approved','finc'];
   if(isWaiting(s)) return ['Waiting for approval','prog'];
   if(s.complete) return ['Complete','done'];
-  if(s.absent||D.items.some(x=>s[x.k]!=='')||s.sim!==''||s.appL||s.accL||s.report||s.logbook) return ['In progress','prog'];
+  if(s.absent||s.incomplete||D.items.some(x=>s[x.k]!=='')||s.sim!==''||s.appL||s.accL||s.report||s.logbook) return ['In progress','prog'];
   return ['Not started','new'];
 }
 function opts(list, val){ return list.map(o=>'<option value="'+esc(o[0])+'"'+(String(val)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join(''); }
@@ -342,6 +342,7 @@ function card(s){
    '<div class="body"><div class="priorbox" hidden></div><div class="info">'+
      '<div><b>Student number</b>'+esc(s.no)+'</div><div><b>Name</b>'+esc(s.first)+'</div><div><b>Surname</b>'+esc(s.last)+'</div>'+
      '<div><b>E-mail</b>'+esc(s.email||'-')+'</div><div><b>Second e-mail</b>'+esc(s.email2||'-')+'</div></div>'+
+   (D.incOn||s.incomplete?'<div class="absbox incbox"><label><input type="checkbox" data-i="1"'+dis+'><span>Grade I (incomplete)<br><small style="font-weight:500;color:var(--mut)">Tick this if the student has not finished the requirements yet. The form is then saved with grade I and needs a written reason (what is still missing) in the box below. It still goes through the normal jury approval.</small></span></label></div>':'')+
    (D.absentOn||s.absent?'<div class="absbox"><label><input type="checkbox" data-a="1"'+dis+'><span>Student did not attend the evaluation (grade U)<br><small style="font-weight:500;color:var(--mut)">Tick this only if the student did not come to the evaluation. The form is then saved with grade U and needs a written reason in the box below. It still goes through the normal jury approval.</small></span></label></div>':'')+
    '<div class="sep" style="margin:10px 0 4px;font-weight:700;font-size:.8rem;text-transform:uppercase;color:var(--mut)">Evaluation form <i class="req">*</i> &mdash; tick one box in every row</div>'+
    '<div class="rates">'+
@@ -404,8 +405,9 @@ function render(){
 function el(no){ return document.querySelector('#list details[data-no="'+CSS.escape(no)+'"]'); }
 function ratings(c){ const o={}; D.items.forEach(x=>{ const r=c.querySelector('input[data-r="'+x.k+'"]:checked'); o[x.k]=r?r.value:''; }); return o; }
 function isAbs(c){ const a=c.querySelector('[data-a]'); return !!(a&&a.checked); }
-function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); o.absent=isAbs(c)?'YES':''; return o; }
-function absUi(c){ const a=isAbs(c); c.classList.toggle('isabs',a); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':'Notes (optional)'; }
+function isInc(c){ const a=c.querySelector('[data-i]'); return !!(a&&a.checked); }
+function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); o.absent=isAbs(c)?'YES':''; o.incomplete=isInc(c)?'YES':''; return o; }
+function absUi(c){ const a=isAbs(c), i=isInc(c); c.classList.toggle('isabs',a||i); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':(i?'Reason why the grade is I (incomplete) and what is still missing <i class="req">*</i>':'Notes (optional)'); }
 function recalc(c){
   const k=calc(ratings(c)), f=(v)=>v===null?'-':v;
   c.querySelector('[data-m1]').textContent=f(k.m1); c.querySelector('[data-m2]').textContent=f(k.m2);
@@ -415,17 +417,18 @@ function recalc(c){
   const g=c.querySelector('[data-grade]'); g.textContent=k.grade||'-'; g.className=k.grade?'g'+k.grade:'';
   absUi(c);
   if(isAbs(c)){ c.querySelector('[data-total]').textContent='0'; g.textContent='U'; g.className='gU'; }
+  else if(isInc(c)){ c.querySelector('[data-total]').textContent='-'; g.textContent='I'; g.className='gI'; }
 }
 function paint(c, s, st){   // refresh a card from server data
   c._s=s; c.dataset.dirty='';
-  { const a=c.querySelector('[data-a]'); if(a) a.checked=!!s.absent; }
+  { const a=c.querySelector('[data-a]'); if(a) a.checked=!!s.absent; const b=c.querySelector('[data-i]'); if(b) b.checked=!!s.incomplete; }
   D.items.forEach(x=>{ c.querySelectorAll('input[data-r="'+x.k+'"]').forEach(r=>{ r.checked=String(s[x.k])===r.value; }); });
   c.querySelectorAll('[data-f]').forEach(i=>{ i.value = s[i.dataset.f]===undefined||s[i.dataset.f]===null ? '' : s[i.dataset.f]; });
   flag(c,[]); recalc(c);
   const [t,k]=status(s); const chip=c.querySelector('.chip'); chip.textContent=t; chip.className='chip '+k;
   c.dataset.done = s.complete ? '1' : ''; c.dataset.state = s.finalized ? 'fin' : (isWaiting(s) ? 'wait' : (s.complete ? 'ready' : 'todo'));
   const waiting = isWaiting(s), lock = !!s.finalized || waiting || !D.open;
-  c.querySelectorAll('input[data-r],[data-f],[data-a]').forEach(i=>{ i.disabled=lock; });
+  c.querySelectorAll('input[data-r],[data-f],[data-a],[data-i]').forEach(i=>{ i.disabled=lock; });
   c.querySelector('.save').disabled = lock;
   c.querySelector('.fin').disabled = !(s.complete && !s.finalized && !waiting && D.open); c.querySelector('.fin').hidden = !!s.finalized || waiting;
   const wd=c.querySelector('.wd'); wd.hidden = !waiting; wd.disabled = !D.open;
@@ -437,7 +440,7 @@ function paint(c, s, st){   // refresh a card from server data
   const pb=c.querySelector('.priorbox'), pr=s.prior||[];
   pb.hidden=!pr.length;
   pb.textContent = pr.length ? 'WARNING: this student\'s evaluation has already been confirmed (signed) by '+pr.map(p=>(p.you?'you':p.examiner)+(p.at?' on '+p.at:'')).join(' and by ')+', before the student was assigned to you. That signed form is kept unchanged by the administrator. Please check with the administrator before you fill in a new form.' : '';
-  c.querySelector('.sm').textContent = s.complete ? (s.absent ? 'Absent · U' : 'Total '+s.total+' · '+s.grade) : '';
+  c.querySelector('.sm').textContent = s.complete ? (s.absent ? 'Absent · U' : (s.incomplete ? 'Incomplete · I' : 'Total '+s.total+' · '+s.grade)) : '';
   c.querySelector('.prt').disabled = !s.finalized;
   const stEl=c.querySelector('.saverow .st'); stEl.className='st'; stEl.textContent = st || (s.updated?'Last saved '+s.updated+' by '+s.updatedBy:'');
 }
@@ -472,13 +475,18 @@ function flag(c,keys){
   c.querySelectorAll('.rrow').forEach(r=>r.classList.toggle('miss',keys.indexOf(r.dataset.k)>=0));
 }
 function saveCard(c, done){
-  const st=c.querySelector('.saverow .st'), btn=c.querySelector('.save'), v=vals(c), abs=v.absent==='YES';
-  if(abs){
+  const st=c.querySelector('.saverow .st'), btn=c.querySelector('.save'), v=vals(c), abs=v.absent==='YES', inc=v.incomplete==='YES';
+  if(abs&&inc){ st.className='st err'; st.textContent='NOT SAVED. Choose only one: did not attend (U) or incomplete (I).'; c.open=true; if(done) done(false); return; }
+  if(inc){
+    if(String(v.notes||'').trim().length<3){ const nt=c.querySelector('[data-f=notes]'); nt.classList.add('miss'); st.className='st err'; st.textContent='NOT SAVED. Please write the reason why the grade is I (incomplete) and what is still missing (required).'; c.open=true; c.dataset.absSure=''; btn.textContent='Save'; if(done) done(false); return; }
+    if(c.dataset.absSure!=='1'){ c.dataset.absSure='1'; btn.textContent='Click again to confirm: incomplete, grade I'; st.className='st err'; st.textContent='NOT SAVED yet. You are about to save this student with grade I (INCOMPLETE). Click the button again to confirm, or untick the box.'; c.open=true; if(done) done(false); return; }
+    c.dataset.absSure=''; btn.textContent='Save';
+  } else if(abs){
     if(String(v.notes||'').trim().length<3){ const nt=c.querySelector('[data-f=notes]'); nt.classList.add('miss'); st.className='st err'; st.textContent='NOT SAVED. Please write the reason why the student did not attend (required).'; c.open=true; c.dataset.absSure=''; btn.textContent='Save'; if(done) done(false); return; }
     if(c.dataset.absSure!=='1'){ c.dataset.absSure='1'; btn.textContent='Click again to confirm: absent, grade U'; st.className='st err'; st.textContent='NOT SAVED yet. You are about to save this student as DID NOT ATTEND with grade U. Click the button again to confirm, or untick the box.'; c.open=true; if(done) done(false); return; }
     c.dataset.absSure=''; btn.textContent='Save';
   } else { c.dataset.absSure=''; btn.textContent='Save'; }
-  const rk=abs?[]:D.items.filter(x=>v[x.k]===''), fk=abs?[]:REQ.filter(r=>v[r[0]]==='');
+  const rk=(abs||inc)?[]:D.items.filter(x=>v[x.k]===''), fk=(abs||inc)?[]:REQ.filter(r=>v[r[0]]==='');
   if(rk.length||fk.length){
     flag(c, rk.map(x=>x.k).concat(fk.map(r=>r[0]))); st.className='st err';
     const parts=[]; if(rk.length) parts.push('evaluation form row'+(rk.length>1?'s ':' ')+rk.map(x=>x.label).join(', ')); fk.forEach(r=>parts.push(r[1]));
@@ -504,7 +512,7 @@ function saveAll(){
 $('list').addEventListener('input', e=>{ const c=e.target.closest('details.stu'); if(c && e.target.dataset.f){ e.target.classList.remove('miss'); markDirty(c); } });
 $('list').addEventListener('change', e=>{
   const c=e.target.closest('details.stu'); if(!c) return;
-  if(e.target.dataset.a){ c.dataset.absSure=''; const b=c.querySelector('.save'); b.textContent='Save'; markDirty(c); }
+  if(e.target.dataset.a||e.target.dataset.i){ if(e.target.checked){ const o=c.querySelector(e.target.dataset.a?'[data-i]':'[data-a]'); if(o) o.checked=false; } c.dataset.absSure=''; const b=c.querySelector('.save'); b.textContent='Save'; markDirty(c); }
   else if(e.target.dataset.r){ const row=e.target.closest('.rrow'); if(row) row.classList.remove('miss'); markDirty(c); }
   else if(e.target.dataset.f){ e.target.classList.remove('miss'); if(c.dataset.dirty!=='1') markDirty(c); }
 });
@@ -572,14 +580,14 @@ window.addEventListener('beforeunload', e=>{ if(D && unsavedCount()){ e.preventD
 
 /* ---------- printable evaluation form (same layout as the paper form) ---------- */
 function sheetHtml(s){
-  const ab=!!s.absent, k=ab?{s1:0,s2:0,m1:'-',m2:'-',total:0,grade:'U'}:calc(s), box=(v,n)=>'<td class="sc"><span class="box">'+(!ab&&Number(v)===n?'&#10003;':'')+'</span></td>';
+  const ab=!!s.absent, inc=!!s.incomplete, sp=ab||inc, k=ab?{s1:0,s2:0,m1:'-',m2:'-',total:0,grade:'U'}:(inc?{s1:0,s2:0,m1:'-',m2:'-',total:'-',grade:'I'}:calc(s)), box=(v,n)=>'<td class="sc"><span class="box">'+(!sp&&Number(v)===n?'&#10003;':'')+'</span></td>';
   const rows=g=>D.items.filter(x=>x.g===g).map(x=>
     '<tr><td class="it'+(x.k==='rd2'?' ind':'')+'">'+(x.k==='rd2'?'':esc(x.label)+' ')+esc(x.text)+'</td>'+[1,2,3,4,5].map(n=>box(s[x.k],n)).join('')+'</tr>').join('');
   const apv=(s.jury||[]).filter(j=>j.state==='approved'), ap=apv.map(j=>esc(j.name)), nm=ap[0]||esc(D.name), g=k.grade;
   // dates come from the system: saving date for "presented on", approval day for each examiner (dots are left for handwriting if unknown)
   const dt=v=>{ const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(v||''); return m ? '<b>'+m[3]+' / '+m[2]+' / '+m[1]+'</b>' : '......... /......... / 20.......'; };
   const cnt=Math.max(1,apv.length);   // one filled block per approving examiner (at least the first)
-  const sig=(n,name,date)=>'<div><div>Grade (<b>S</b> or <b>U</b>):</div><div class="gbox">'+(n<=cnt?esc(g):'')+'</div><div class="sline"></div><div class="nm">'+(name||'&nbsp;')+'</div>'+
+  const sig=(n,name,date)=>'<div><div>Grade ('+(inc?'<b>I</b> = incomplete':'<b>S</b> or <b>U</b>')+'):</div><div class="gbox">'+(n<=cnt?esc(g):'')+'</div><div class="sline"></div><div class="nm">'+(name||'&nbsp;')+'</div>'+
     '<div>Examiner '+n+' Name &amp; Signature</div><div style="margin-top:22px">Date '+dt(date)+'</div></div>';
   return '<h1>Cyprus International University</h1><h2>Department of Civil Engineering</h2><h2>CVLE300 Summer Practice Evaluation Form</h2>'+
     '<div class="idbox"><b>Student ID No.:</b> '+esc(s.no)+'&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>Student Name:</b> '+esc(s.first+' '+s.last)+'</div>'+
@@ -588,10 +596,11 @@ function sheetHtml(s){
     '<div class="sect">Report Based evaluation:</div>'+
     '<table><colgroup><col><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"><col style="width:38px"></colgroup>'+
       '<tr><td style="border:0"></td>'+[1,2,3,4,5].map(n=>'<td class="sc" style="border:0;font-size:11px">'+n+'</td>').join('')+'</tr>'+
-      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = '+(ab?'not evaluated':'('+k.s1+'/45) x 50 = '+esc(k.m1))+'</td></tr>'+
-      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = '+(ab?'not evaluated':'('+k.s2+'/10) x 50 = '+esc(k.m2))+'</td></tr></table>'+
+      rows(1)+'<tr><td colspan="6" class="mk">*Mark1 = (&sum;/45) x 50 = '+(sp?'not evaluated':'('+k.s1+'/45) x 50 = '+esc(k.m1))+'</td></tr>'+
+      rows(2)+'<tr><td colspan="6" class="mk">*Mark2 = (&sum;/10) x 50 = '+(sp?'not evaluated':'('+k.s2+'/10) x 50 = '+esc(k.m2))+'</td></tr></table>'+
     (ab?'<div style="border:2px solid #000;padding:8px 10px;margin:8px 0;font-size:13px"><b>The student did not attend the evaluation.</b> Grade awarded: <b>U</b>.<br>Reason: '+esc(s.notes)+'</div>':'')+
-    '<p>'+(ab?'The above student did not attend the evaluation (recorded on '+dt(s.updated)+') and has been awarded the following grade. ':'The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. ')+'<b>(Total = '+esc(k.total)+')</b></p>'+
+    (inc?'<div style="border:2px solid #000;padding:8px 10px;margin:8px 0;font-size:13px"><b>The summer practice evaluation of the student is incomplete.</b> Grade awarded: <b>I</b> (incomplete).<br>Reason / what is missing: '+esc(s.notes)+'</div>':'')+
+    '<p>'+(ab?'The above student did not attend the evaluation (recorded on '+dt(s.updated)+') and has been awarded the following grade. ':inc?'The summer practice evaluation of the above student is incomplete (recorded on '+dt(s.updated)+') and the following grade has been awarded. ':'The above student has presented his/her summer practice/training report on '+dt(s.updated)+' and has been awarded the following grade. ')+'<b>(Total = '+esc(k.total)+')</b></p>'+
     '<div class="sig">'+sig(1,nm,apv[0]&&apv[0].at)+sig(2,ap[1]||'',apv[1]&&apv[1].at)+sig(3,ap[2]||'',apv[2]&&apv[2].at)+'</div>'+
     '<div class="foot">* If the total mark (Mark1+Mark2) is 50% or more the awarded grade is satisfactory, S, otherwise unsatisfactory U.</div>';
 }

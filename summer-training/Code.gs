@@ -18,6 +18,7 @@ const DEFAULTS = {
   contactDue: '',        // optional: last day/time for students to contact their examiner ('yyyy-MM-ddTHH:mm')
   reports: true,         // students may e-mail their report (PDF) to their examiner from the student page
   absentOption: false,   // examiners may mark a student as 'did not attend' (grade U, reason required); the admin switches this on/off
+  incompleteOption: false, // examiners may give a student the grade I (incomplete; reason required); the admin switches this on/off
   reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
@@ -56,12 +57,12 @@ const OTP_MINUTES = 10;
 const SESSION_HOURS = 6;
 const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, EMAIL2: 7,
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
-            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36 };   // R1..R1+10 = the 11 ratings
-const NCOLS = 36;
+            LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36, INCOMPLETE: 37 };   // R1..R1+10 = the 11 ratings
+const NCOLS = 37;
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
-  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)', 'Absent (did not attend)'];
+  '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)', 'Absent (did not attend)', 'Incomplete (I)'];
 
 /* ===================== web entry ===================== */
 function doGet(e) {
@@ -181,7 +182,8 @@ function rowToStudent_(r, row) {
   s.approvals = ap;                                    // [{e: e-mail, n: name, t: ISO time}]
   s.waiting = ap.length > 0 && !s.finalized;           // sent for jury approval, not all approvals in yet
   s.absent = String(r[35] || '').toUpperCase() === 'YES';   // examiner marked: did not attend (grade U, reason in Notes)
-  s.complete = s.absent ? (!!s.notes && s.grade === 'U') :
+  s.incomplete = String(r[36] || '').toUpperCase() === 'YES';   // examiner gave the grade I (incomplete; reason in Notes)
+  s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? (!!s.notes && s.grade === 'I') :
                (RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                 s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook);
   return s;
@@ -569,7 +571,7 @@ function getMyStudents(t) {
   const mine = all.filter(x => x.exEmail === email).sort((a, b) => a.no < b.no ? -1 : a.no > b.no ? 1 : 0);   // by student number
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
-           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, msgOn: !!s.messages,
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, msgOn: !!s.messages,
            required: requiredFor_(email),
            others: Object.keys(nameBy).filter(e => e !== email).map(e => ({ email: e, name: nameBy[e] })),
            toApprove: all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email)).map(x => pubForm_(x, nameBy)),
@@ -606,10 +608,15 @@ function saveStudent(t, noRaw, f) {
   const no = normNo_(noRaw);
   f = f || {};
   const absent = f.absent === true || String(f.absent || '').toUpperCase() === 'YES';   // "did not attend": grade U, no ratings
+  const incomplete = f.incomplete === true || String(f.incomplete || '').toUpperCase() === 'YES';   // grade I: not finished yet, no ratings
+  if (absent && incomplete) throw new Error('Choose only one: did not attend (U) or incomplete (I).');
   const notes = norm_(f.notes);
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
   let rt = {}, c, sim = '', appL = '', accL = '', report = '', logbook = '';
-  if (absent) {
+  if (incomplete) {
+    if (notes.length < 3) throw new Error('Not saved. Please write the reason why the grade is I (incomplete) and what is still missing (required).');
+    c = { mark1: '', mark2: '', total: '', grade: 'I' };
+  } else if (absent) {
     if (notes.length < 3) throw new Error('Not saved. Please write the reason why the student did not attend (required).');
     c = { mark1: '', mark2: '', total: 0, grade: 'U' };
   } else {
@@ -650,11 +657,14 @@ function saveStudent(t, noRaw, f) {
     if (sh.getRange(row, C.APPR, 1, 1).getValue()) throw new Error('This form has been sent for jury approval, so it is locked. Withdraw the request first if you need to change it.');
     const wasAbsent = String(sh.getRange(row, C.ABSENT, 1, 1).getValue()).toUpperCase() === 'YES';
     if (absent && !s.absentOption && !wasAbsent) throw new Error('Marking a student as absent is not switched on by the administrator.');
+    const wasInc = String(sh.getRange(row, C.INCOMPLETE, 1, 1).getValue()).toUpperCase() === 'YES';
+    if (incomplete && !s.incompleteOption && !wasInc) throw new Error('The grade I (incomplete) is not switched on by the administrator.');
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.ABSENT, 1, 1).setValue(absent ? 'YES' : '');
+    sh.getRange(row, C.INCOMPLETE, 1, 1).setValue(incomplete ? 'YES' : '');
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
-    sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => absent ? '' : rt[x.k])]);
-    audit_(email, absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, ratings: RATINGS.map(x => absent ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, reason: absent ? notes.slice(0, 200) : undefined }));
+    sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k])]);
+    audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
     return pubForm_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row), nameMap_(allStudents_()));
   } finally { lock.releaseLock(); }
 }
@@ -783,7 +793,7 @@ function adminSaveSettings(t, o) {
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, absentOption: !!o.absentOption,
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
               messages: !!o.messages, messageEmail: !!o.messageEmail };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
@@ -865,7 +875,7 @@ function exportHeaders_() {
     .concat(RATINGS.map(x => x.header))
     .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
              'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by',
-             'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by', 'Absent (did not attend)']);
+             'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by', 'Absent (did not attend)', 'Incomplete (I)']);
 }
 function exportRow_(s) {
   const blank = v => (v === '' || v === undefined ? null : v);
@@ -874,7 +884,7 @@ function exportRow_(s) {
     .concat([blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL),
              blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy),
              blank(s.juryNeed), blank((s.approvals || []).map(a => (a.n || a.e) + ' (' + fmt_(a.t) + ')').join('; ')),
-             blank(s.finalizedAt), blank(s.finalizedBy), s.absent ? 'YES' : null]);
+             blank(s.finalizedAt), blank(s.finalizedBy), s.absent ? 'YES' : null, s.incomplete ? 'YES' : null]);
 }
 function exportTableOf_(students) { return { headers: exportHeaders_(), rows: students.map(exportRow_) }; }
 function exportTable_() { return exportTableOf_(allStudents_()); }
