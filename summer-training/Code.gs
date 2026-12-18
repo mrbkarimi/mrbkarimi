@@ -25,6 +25,7 @@ const DEFAULTS = {
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
   messageEmail: true,    // ... and the student also gets it by e-mail (replies go to the examiner)
+  approvalEmail: true,   // e-mail each jury member when an examiner sends a form for their approval
   notFoundHint: true,    // a student number that is not in the list gets a pop-up asking the student to check the registration (tells anyone whether a number is listed)
   notFoundText: 'Your student number was not found in the CVLE 300 / INSM 300 summer training list.\n\nPlease check that:\n1. you typed your student number correctly (not your e-mail address), and\n2. you are registered for CVLE 300 / INSM 300 (summer training) in this semester.\n\nIf you are sure you are registered, please contact your summer training coordinator.'
 };
@@ -717,8 +718,32 @@ function submitForApproval(t, noRaw, invitedRaw) {
     sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([[need, inv.join(','), JSON.stringify(ap)]]);
     if (ap.length >= need) sh.getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), st.examiner]]);
     audit_(email, 'SEND_FOR_APPROVAL', no, JSON.stringify({ need: need, invited: inv, total: st.total, grade: st.grade }));
-    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+    const out = pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+    out.mailNote = s.approvalEmail && !out.finalized ? notifyJury_(inv, st, nameBy, email, all) : '';
+    return out;
   } finally { lock.releaseLock(); }
+}
+
+/** E-mails each invited jury member that a form is waiting for their approval (no grades in the e-mail). Never throws. Returns a short text for the examiner. */
+function notifyJury_(inv, st, nameBy, fromEmail, all) {
+  const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
+  let ok = 0, fail = 0, skipped = 0;
+  inv.forEach(e => {
+    try {
+      if (MailApp.getRemainingDailyQuota() <= 3) { skipped++; return; }
+      const waiting = all.filter(x => x.no !== st.no && x.waiting && x.invited.indexOf(e) >= 0 && !x.approvals.some(a => a.e === e)).length + 1;
+      MailApp.sendEmail({ to: e, replyTo: fromEmail, name: 'Summer training system',
+        subject: 'Summer training: a form is waiting for your approval (' + st.no + ')',
+        body: 'Dear ' + (nameBy[e] || 'colleague') + ',\n\n' + (nameBy[fromEmail] || fromEmail) + ' has sent the summer training evaluation form of student ' +
+              st.no + ' ' + st.first + ' ' + st.last + ' for your approval as a jury member.\n\n' +
+              'Forms waiting for your approval now: ' + waiting + '.\n\n' +
+              (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
+              'On your page, open the box "Waiting for your approval", review the evaluation, tick the confirmation and approve it. When all the needed approvals are in, the form is confirmed.\n\n' +
+              'You can reply to this e-mail to write to ' + (nameBy[fromEmail] || fromEmail) + '.\n' });
+      ok++;
+    } catch (err) { fail++; audit_('system', 'MAIL_FAILED', st.no, 'jury notice to ' + e + ': ' + (err.message || err)); }
+  });
+  return (ok ? 'E-mail sent to ' + ok + ' jury member' + (ok > 1 ? 's' : '') + '.' : '') + ((fail || skipped) ? ' E-mail NOT sent to ' + (fail + skipped) + ' (daily e-mail limit or error): please tell them yourself.' : '');
 }
 
 /** Jury member: approve a form that was sent to you. When the last needed approval arrives the form is confirmed. */
@@ -823,7 +848,7 @@ function adminSaveSettings(t, o) {
               studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, incToUDate: incToU, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
               messages: !!o.messages, messageEmail: !!o.messageEmail,
-              notFoundHint: o.notFoundHint !== false, notFoundText: (norm_(o.notFoundText) || DEFAULTS.notFoundText).slice(0, 800) };
+              approvalEmail: o.approvalEmail !== false, notFoundHint: o.notFoundHint !== false, notFoundText: (norm_(o.notFoundText) || DEFAULTS.notFoundText).slice(0, 800) };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
