@@ -17,6 +17,9 @@
   textarea{min-height:70px}
   button{padding:11px 18px;border:0;border-radius:9px;background:var(--pri);color:#fff;font:600 1rem inherit;cursor:pointer;margin-top:12px}
   button.sec{background:#e9edf8;color:var(--ink)} button:disabled{opacity:.5;cursor:not-allowed}
+  .popback{position:fixed;inset:0;z-index:50;background:rgba(15,25,50,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+  .popbox{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:22px 22px 18px;box-shadow:0 12px 40px rgba(0,0,0,.35);border-top:5px solid var(--err)}
+  .popbox h3{margin:0 0 10px;color:var(--err)} .popbox p{margin:0 0 16px;white-space:pre-line;line-height:1.5} .popbox button{margin:0}
   .msg{margin-top:12px;font-weight:600} .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
   .mitem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;background:#fff} .mitem.unread{background:#eef6ff;border-color:#bcd6f7}
   .mmeta{font-size:.78rem;color:var(--mut)} .mtext{white-space:pre-wrap;margin-top:3px;overflow-wrap:anywhere} .mread{color:var(--ok);font-weight:600} .merr{color:var(--err);font-weight:600}
@@ -217,7 +220,9 @@ function sendCode(){
   const isMail=email.indexOf('@')>=0;
   if(isMail ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) : !/^[A-Za-z0-9]{4,20}$/.test(email)) return msg('m1','Enter a valid e-mail address or student number.');
   $('bSend').disabled=true; $('bSend').textContent='Sending...'; busy('m1','Sending your code... this can take a few seconds.');
-  run().withSuccessHandler(()=>{ $('bSend').disabled=false; $('bSend').textContent='Send me a code'; msg('m1',''); EMAIL=email;
+  run().withSuccessHandler(r=>{ $('bSend').disabled=false; $('bSend').textContent='Send me a code'; msg('m1','');
+      if(r&&r.notFound){ popup('Student number not found',r.text); $('em').focus(); return; }
+      EMAIL=email;
       $('sentNote').textContent = isMail
         ? 'If '+email+' is registered, a code has been sent to it (valid '+INFO.otpMinutes+' minutes). Check your junk/spam folder too. Students: please go back and enter your student number instead.'
         : 'If student number '+email+' is registered, a code has been sent to the e-mail address(es) in the student list (valid '+INFO.otpMinutes+' minutes). Check your university e-mail, your second e-mail and the junk/spam folder.';
@@ -225,6 +230,16 @@ function sendCode(){
     .withFailureHandler(e=>{ $('bSend').disabled=false; $('bSend').textContent='Send me a code'; msg('m1',e.message); }).requestCode(email);
 }
 function backToEmail(){ show('pLogin'); }
+function popup(title,text){
+  const old=$('popup'); if(old) old.remove();
+  const d=document.createElement('div'); d.id='popup'; d.className='popback'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true');
+  d.innerHTML='<div class="popbox"><h3></h3><p></p><button type="button" id="popOk">OK</button></div>';
+  d.querySelector('h3').textContent=title; d.querySelector('p').textContent=text;
+  document.body.appendChild(d);
+  const close=()=>{ d.remove(); document.removeEventListener('keydown',esc); }, esc=e=>{ if(e.key==='Escape') close(); };
+  d.querySelector('#popOk').onclick=close; d.addEventListener('click',e=>{ if(e.target===d) close(); }); document.addEventListener('keydown',esc);
+  d.querySelector('#popOk').focus();
+}
 function verify(){
   const code=$('code').value.trim(); msg('m2','');
   if(!/^\d{6}$/.test(code)) return msg('m2','Enter the 6-digit code.');

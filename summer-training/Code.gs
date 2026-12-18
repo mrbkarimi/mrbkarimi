@@ -24,7 +24,9 @@ const DEFAULTS = {
   reportNote: 'Please note: this upload is only to check the format, content and other details of your report. It is NOT the final submission. The final submission will be made during the interview.',   // shown to students above the report box, and added to the report e-mails (empty = none)
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
-  messageEmail: true     // ... and the student also gets it by e-mail (replies go to the examiner)
+  messageEmail: true,    // ... and the student also gets it by e-mail (replies go to the examiner)
+  notFoundHint: true,    // a student number that is not in the list gets a pop-up asking the student to check the registration (tells anyone whether a number is listed)
+  notFoundText: 'Your student number was not found in the CVLE 300 / INSM 300 summer training list.\n\nPlease check that:\n1. you typed your student number correctly (not your e-mail address), and\n2. you are registered for CVLE 300 / INSM 300 (summer training) in this semester.\n\nIf you are sure you are registered, please contact your summer training coordinator.'
 };
 const REPORT_MAX_MB = 10;            // largest report (PDF) a student can send
 const MSG_HEADERS = ['Sent at', 'St.No.', 'Student', 'Examiner', 'Examiner e-mail', 'Message', 'E-mail to student', 'Read by student at'];
@@ -260,10 +262,11 @@ function requestCode(idRaw) {
   c.put(cd, '1', 60);
   c.put(hr, String(n + 1), 3600);
   const s = getSettings_(), all = allStudents_();
-  let role = '', target = '';
+  let role = '', target = '', unknownNo = false;
   if (id.type === 'email') { role = roleOf_(id.key, all); if (role === 'student') role = ''; target = id.key; }   // students sign in with their student number only
   else {
     const st = all.filter(x => x.no === id.key)[0];
+    unknownNo = !st;
     if (st) { role = 'student'; target = [normEmail_(st.email), normEmail_(st.email2)].filter((e, i, a) => validEmail_(e) && a.indexOf(e) === i).join(','); }   // the code goes to BOTH addresses of the student (one message)
   }
   let allowed = !!target && (role === 'examiner' || (role === 'student' && s.studentAccess));
@@ -274,6 +277,8 @@ function requestCode(idRaw) {
     c.put(gk, String(g + 1), 3600);
     if (allowed) { try { if (MailApp.getRemainingDailyQuota() <= MAIL_RESERVE) allowed = false; } catch (e) {} }
   }
+  // a student number that is not in the list: tell the student (after the brakes above, so this cannot be used to scan the list quickly); e-mail addresses always get the neutral answer
+  if (unknownNo && s.notFoundHint) return { ok: true, notFound: true, text: String(s.notFoundText || DEFAULTS.notFoundText) };
   if (allowed) {
     const code = otpDigits_();
     c.put('otp|' + hash_(id.ik), JSON.stringify({ h: hash_(code + '|' + id.ik), att: 0, exp: Date.now() + OTP_MINUTES * 60000 }), OTP_MINUTES * 60);
@@ -817,7 +822,8 @@ function adminSaveSettings(t, o) {
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
               studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, incToUDate: incToU, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
-              messages: !!o.messages, messageEmail: !!o.messageEmail };
+              messages: !!o.messages, messageEmail: !!o.messageEmail,
+              notFoundHint: o.notFoundHint !== false, notFoundText: (norm_(o.notFoundText) || DEFAULTS.notFoundText).slice(0, 800) };
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   let trigger = { ok: true, msg: '' };
   try { ensureReminderTrigger_(s.reminders && !!s.dueDate); }
