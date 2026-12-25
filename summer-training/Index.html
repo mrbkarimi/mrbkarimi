@@ -25,7 +25,7 @@
   .mmeta{font-size:.78rem;color:var(--mut)} .mtext{white-space:pre-wrap;margin-top:3px;overflow-wrap:anywhere} .mread{color:var(--ok);font-weight:600} .merr{color:var(--err);font-weight:600}
   .newtag{background:#1f5fbf;color:#fff;border-radius:10px;padding:1px 8px;font-size:.72rem;font-weight:700}
   .mrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px} .mst{font-size:.88rem;color:var(--mut)} .mst.err{color:var(--err);font-weight:600}
-  #grpBox summary{cursor:pointer}
+  #grpBox summary{cursor:pointer;padding:0} #grpBox summary::before{content:'\25B8';color:var(--pri);font-weight:700;margin-right:8px} #grpBox[open] summary::before{content:'\25BE'}
   .msgbox{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)} .msgbox textarea{min-height:70px} .stu2 .msgbox{display:none}
   .spin{display:inline-block;width:15px;height:15px;border:2.5px solid #b9c7e6;border-top-color:#1f5fbf;border-radius:50%;animation:spn .8s linear infinite;vertical-align:-3px;margin-right:9px}
   @keyframes spn{to{transform:rotate(360deg)}}
