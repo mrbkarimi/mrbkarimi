@@ -31,7 +31,7 @@ const DEFAULTS = {
 };
 const REPORT_MAX_MB = 10;            // largest report (PDF) a student can send
 const MSG_HEADERS = ['Sent at', 'St.No.', 'Student', 'Examiner', 'Examiner e-mail', 'Message', 'E-mail to student', 'Read by student at'];
-const MSG_MAX_CHARS = 1000, MSG_MAX_PER_STUDENT = 30, MSG_COOLDOWN_S = 10;
+const MSG_MAX_CHARS = 1000, MSG_MAX_PER_STUDENT = 30, MSG_COOLDOWN_S = 10, GROUP_COOLDOWN_S = 60;
 const DEVICE_HEADERS = ['Created (ms)', 'Expires (ms)', 'Token hash', 'Who', 'Role', 'Last used (ms)'];
 const DEVICE_MAX_PER_USER = 5;       // remembered computers per person; the oldest is dropped
 const REPORT_MAX_SENDS = 3;          // how many times one student can send a report per round (a corrected version counts too)
@@ -487,14 +487,8 @@ function sendStudentMessage(t, noRaw, textRaw) {
       try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
       if (quota < addrs.length + 3) mail = 'daily e-mail limit reached';
       else {
-        const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
         try {
-          MailApp.sendEmail({ to: addrs.join(','), replyTo: email, name: 'Summer training system',
-            subject: 'Summer training - message from your examiner (' + no + ')',
-            body: 'Dear ' + (st.first || 'student') + ',\n\nYour summer training examiner ' + (st.examiner || '') + ' sent you this message:\n\n----------\n' + text + '\n----------\n\n' +
-                  'To answer, simply reply to this e-mail: your reply goes to your examiner (' + email + ').\n' +
-                  (url ? 'You can also read the message on your student page (sign in with your student number): ' + url + '\n' : '') +
-                  '\n(Automatic message of the summer training system.)' });
+          sendMsgMail_(st, addrs.join(','), email, text, false);
           mail = 'sent';
         } catch (e) { mail = 'not sent'; audit_('system', 'MESSAGE_MAIL_FAILED', no, String(e.message || e)); }
       }
@@ -502,6 +496,60 @@ function sendStudentMessage(t, noRaw, textRaw) {
     sheet_('Messages').appendRow([at, no, safe_(name), safe_(st.examiner), email, safe_(text), mail, '']);
     audit_(email, 'MESSAGE_SENT', no, text.length + ' characters, e-mail: ' + mail);
     return { mail: mail, messages: msgsOf_(msgLog_(), no, email) };
+  } finally { lock.releaseLock(); }
+}
+/** The e-mail that carries an examiner's message to ONE student. */
+function sendMsgMail_(st, to, email, text, group) {
+  const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
+  MailApp.sendEmail({ to: to, replyTo: email, name: 'Summer training system',
+    subject: 'Summer training - message from your examiner (' + st.no + ')',
+    body: 'Dear ' + (st.first || 'student') + ',\n\nYour summer training examiner ' + (st.examiner || '') + ' sent ' + (group ? 'this message to all of their students' : 'you this message') + ':\n\n----------\n' + text + '\n----------\n\n' +
+          'To answer, simply reply to this e-mail: your reply goes to your examiner (' + email + ').\n' +
+          (url ? 'You can also read the message on your student page (sign in with your student number): ' + url + '\n' : '') +
+          '\n(Automatic message of the summer training system.)' });
+}
+/** One message to ALL students of the signed-in examiner. Every student gets a separate e-mail (nobody sees another student's address), to ONE address only
+ *  (the E-mail column, or the Second e-mail if the first is not valid) to save the daily limit. If the limit is too low for everybody, nothing is sent at all. */
+function sendGroupMessage(t, textRaw) {
+  const email = ex_(t), s = getSettings_();
+  if (!s.messages) throw new Error('Messages to students are switched off by the administrator.');
+  const text = cleanMsg_(textRaw);
+  if (text.length < 2) throw new Error('Write your message first.');
+  if (text.length > MSG_MAX_CHARS) throw new Error('The message is too long (maximum ' + MSG_MAX_CHARS + ' characters).');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const c = CacheService.getScriptCache(), ck = 'mg|' + email;
+    if (c.get(ck)) throw new Error('You have just sent a message to all your students. Please wait one minute before sending another.');
+    const mine = allStudents_().filter(x => x.exEmail === email);
+    if (!mine.length) throw new Error('No students are assigned to you. Refresh the page.');
+    const count = {};
+    msgLog_().forEach(m => { count[m.no] = (count[m.no] || 0) + 1; });
+    const list = mine.filter(x => (count[x.no] || 0) < MSG_MAX_PER_STUDENT);
+    if (!list.length) throw new Error('The limit of ' + MSG_MAX_PER_STUDENT + ' messages per student has been reached.');
+    const to = list.map(x => [normEmail_(x.email), normEmail_(x.email2)].filter(validEmail_)[0] || ''), need = s.messageEmail ? to.filter(String).length : 0;
+    if (need) {
+      let quota = 100;
+      try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
+      if (quota < need + MAIL_RESERVE) throw new Error('Nothing was sent. This message needs ' + need + ' e-mails, but only ' + Math.max(0, quota - MAIL_RESERVE) + ' can still be used for messages today (' + MAIL_RESERVE + ' are kept for sign-in codes). Please try again tomorrow.');
+    }
+    c.put(ck, '1', GROUP_COOLDOWN_S);
+    // first the student pages, then the e-mails: if the script is interrupted, the log still shows what was started
+    const sh = sheet_('Messages'), at = fmt_(new Date()), first = sh.getLastRow() + 1;
+    list.forEach(x => sh.appendRow([at, x.no, safe_((x.first + ' ' + x.last).replace(/[\r\n]+/g, ' ').trim()), safe_(x.examiner), email, safe_(text), 'not sent', '']));
+    const mail = list.map((x, i) => {
+      if (!s.messageEmail) return 'e-mail switched off';
+      if (!to[i]) return 'no valid e-mail address';
+      try { sendMsgMail_(x, to[i], email, text, true); return 'sent'; }
+      catch (e) { audit_('system', 'MESSAGE_MAIL_FAILED', x.no, String(e.message || e)); return 'not sent'; }
+    });
+    sh.getRange(first, 7, list.length, 1).setValues(mail.map(m => [m]));
+    const sent = mail.filter(m => m === 'sent').length;
+    audit_(email, 'GROUP_MESSAGE_SENT', '', text.length + ' characters, students: ' + list.length + ', e-mails: ' + sent);
+    const ml = msgLog_(), msgs = {};
+    list.forEach(x => { msgs[x.no] = msgsOf_(ml, x.no, email); });
+    return { students: list.length, sent: sent, emailOn: !!s.messageEmail, noMail: list.filter((x, i) => mail[i] !== 'sent').map(x => x.no),
+             full: mine.filter(x => list.indexOf(x) < 0).map(x => x.no), messages: msgs };
   } finally { lock.releaseLock(); }
 }
 /** Called when a student opens the page: the messages shown are marked as read (the examiner sees this). */
