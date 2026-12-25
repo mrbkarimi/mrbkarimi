@@ -25,6 +25,7 @@
   .mmeta{font-size:.78rem;color:var(--mut)} .mtext{white-space:pre-wrap;margin-top:3px;overflow-wrap:anywhere} .mread{color:var(--ok);font-weight:600} .merr{color:var(--err);font-weight:600}
   .newtag{background:#1f5fbf;color:#fff;border-radius:10px;padding:1px 8px;font-size:.72rem;font-weight:700}
   .mrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:4px} .mst{font-size:.88rem;color:var(--mut)} .mst.err{color:var(--err);font-weight:600}
+  #mailBox summary{cursor:pointer;padding:0} #mailBox summary::before{content:'\25B8';color:var(--pri);font-weight:700;margin-right:8px} #mailBox[open] summary::before{content:'\25BE'}
   .msgbox{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)} .msgbox textarea{min-height:70px} .stu2 .msgbox{display:none}
   .spin{display:inline-block;width:15px;height:15px;border:2.5px solid #b9c7e6;border-top-color:#1f5fbf;border-radius:50%;animation:spn .8s linear infinite;vertical-align:-3px;margin-right:9px}
   @keyframes spn{to{transform:rotate(360deg)}}
@@ -177,6 +178,14 @@
         <span class="st" id="allSt"></span>
       </div>
     </div>
+    <details class="card" id="mailBox">
+      <summary><b>E-mail addresses of my students</b> <span class="mut" id="mailN"></span></summary>
+      <p class="mut" style="margin:10px 0 8px">Copy the addresses and paste them into a new e-mail in your own mailbox. Paste them into <b>BCC</b>, so that students do not see each other's addresses. This page sends nothing.</p>
+      <select id="mailWhich" onchange="mailList()" aria-label="Which addresses"><option value="1">E-mail (main address)</option><option value="2">Second e-mail</option><option value="both">Both addresses</option></select>
+      <textarea id="mailTxt" readonly style="min-height:90px;margin-top:8px" aria-label="E-mail addresses of my students" onfocus="this.select()"></textarea>
+      <div class="mut" id="mailMiss" style="color:var(--err)"></div>
+      <div class="mrow"><button class="sec" id="mailBtn" onclick="copyMails()">Copy all addresses</button><span class="mst" id="mailSt" role="status"></span></div>
+    </details>
     <div class="card" id="apprBox" hidden style="border:2px solid #bcd6f7">
       <h2 style="margin:0 0 4px;font-size:1.1rem">Waiting for your approval</h2>
       <p class="mut" style="margin:0 0 10px">Other examiners sent these evaluation forms to you. Open a form, check it, tick the box and click Approve.</p>
@@ -406,6 +415,25 @@ function sendMsg(c){
     .withFailureHandler(e=>{ btn.disabled=false; if(/Session expired/.test(e.message)){ T=''; store.del('st_tok'); show('pLogin'); msg('m1',e.message); } else { st.className='mst err'; st.textContent=e.message; } })
     .sendStudentMessage(T,no,text);
 }
+/* ---------- addresses of this examiner's students, to paste into the examiner's own mailbox ---------- */
+function mailList(){
+  const w=$('mailWhich').value, out=[], miss=[];
+  D.students.forEach(s=>{
+    const a=(w==='1'?[s.email]:w==='2'?[s.email2]:[s.email,s.email2]).map(x=>String(x||'').trim().toLowerCase()).filter(x=>/^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$/.test(x));
+    if(!a.length) miss.push(s.no);
+    a.forEach(x=>{ if(out.indexOf(x)<0) out.push(x); });
+  });
+  $('mailTxt').value=out.join('; ');   // "; " is accepted by both Outlook and Gmail
+  $('mailMiss').textContent=miss.length?'No valid address here for: '+miss.join(', '):'';
+  $('mailBtn').disabled=!out.length; $('mailSt').textContent='';
+  return out.length;
+}
+function copyMails(){
+  const n=mailList(), ta=$('mailTxt'), st=$('mailSt');
+  const say=ok=>{ st.style.color=ok?'var(--ok)':'var(--err)'; st.textContent=ok?n+' address'+(n===1?'':'es')+' copied. Paste into BCC.':'The browser blocked copying. The addresses are selected: press Ctrl+C.'; };
+  const old=()=>{ ta.focus(); ta.select(); let ok=false; try{ ok=document.execCommand('copy'); }catch(e){} say(ok); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(()=>say(true),old); else old();
+}
 function leftTxt(ms){
   const left=ms-(Date.now()+SKEW);
   if(left<=0) return 'passed';
@@ -430,6 +458,7 @@ function render(){
   if(D.dates&&D.dates.length) a+='<div class="notice dates"><b>Important dates</b><ul style="margin:6px 0 0 18px;padding:0">'+D.dates.map(x=>'<li><b>'+esc(x.date)+'</b> &mdash; '+esc(x.label)+' <span class="dcnt" data-ms="'+x.ms+'"></span></li>').join('')+'</ul></div>';
   if(!D.open) a+='<div class="notice closed"><b>'+esc(D.reason||'Grade entry is closed.')+'</b> You can view the list but not save changes'+(D.students.some(x=>x.late)?', except for the students marked grade I, who can still be completed until the I-to-U date':'')+'.</div>';
   $('ann').innerHTML=a;
+  $('mailN').textContent='('+D.students.length+' student'+(D.students.length===1?'':'s')+')'; mailList();
   $('list').innerHTML=D.students.map(card).join('');
   D.students.forEach(s=>paint(el(s.no), s, ''));
   renderApprovals(); summary(); applyFilter(); tick();
