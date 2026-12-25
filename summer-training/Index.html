@@ -181,7 +181,7 @@
     <details class="card" id="mailBox">
       <summary><b>E-mail addresses of my students</b> <span class="mut" id="mailN"></span></summary>
       <p class="mut" style="margin:10px 0 8px">Copy the addresses and paste them into a new e-mail in your own mailbox. Paste them into <b>BCC</b>, so that students do not see each other's addresses. This page sends nothing.</p>
-      <select id="mailWhich" onchange="mailList()" aria-label="Which addresses"><option value="1">E-mail (main address)</option><option value="2">Second e-mail</option><option value="both">Both addresses</option></select>
+      <select id="mailWhich" onchange="mailList()" aria-label="Which addresses"><option value="both">Both columns: E-mail and Second e-mail</option><option value="1">Only E-mail</option><option value="2">Only Second e-mail</option></select>
       <textarea id="mailTxt" readonly style="min-height:90px;margin-top:8px" aria-label="E-mail addresses of my students" onfocus="this.select()"></textarea>
       <div class="mut" id="mailMiss" style="color:var(--err)"></div>
       <div class="mrow"><button class="sec" id="mailBtn" onclick="copyMails()">Copy all addresses</button><span class="mst" id="mailSt" role="status"></span></div>
