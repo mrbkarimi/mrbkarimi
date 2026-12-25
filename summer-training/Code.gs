@@ -591,7 +591,7 @@ function getMyStudents(t) {
   const mine = all.filter(x => x.exEmail === email).sort((a, b) => a.no < b.no ? -1 : a.no > b.no ? 1 : 0);   // by student number
   if (!mine.length) throw new Error('No students are assigned to this e-mail.');
   return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
-           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, msgOn: !!s.messages, dates: importantDates_(s),
+           title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, incToUText: s.incompleteOption ? dueText_(localMs_(s.incToUDate)) : '', msgOn: !!s.messages, dates: importantDates_(s),
            required: requiredFor_(email),
            others: Object.keys(nameBy).filter(e => e !== email).map(e => ({ email: e, name: nameBy[e] })),
            toApprove: all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email)).map(x => { const o = pubForm_(x, nameBy); o.late = !w.open && lateOk_(s, w, x); return o; }),

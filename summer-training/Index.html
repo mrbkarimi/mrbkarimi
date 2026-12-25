@@ -165,7 +165,7 @@
         <div><b id="exName"></b><br><span class="mut" id="exEmail"></span></div>
         <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
       </div>
-      <div class="notice" style="margin:12px 0 0"><b>How it works:</b> for each student, tick one box (1 = Low ... 5 = High) in <b>every row</b> of the evaluation form. Mark 1, Mark 2, the total and the grade (S or U) are calculated for you, exactly as on the paper form. Then fill in the other fields marked <span class="req">*</span> and click Save. A student is saved only when everything except Notes is filled in. After saving, click <b>Send for jury approval</b> and choose the other jury member(s): the form is then locked and appears on their page under "Waiting for your approval". <b>When all the needed approvals are in, the form is confirmed and you can print it and sign it.</b></div>
+      <div class="notice" style="margin:12px 0 0"><b>How it works:</b> for each student, tick one box (1 = Low ... 5 = High) in <b>every row</b> of the evaluation form. Mark 1, Mark 2, the total and the grade (S or U) are calculated for you, exactly as on the paper form. Then fill in the other fields marked <span class="req">*</span> and click Save. A student is saved only when everything except Notes is filled in. After saving, click <b>Send for jury approval</b> and choose the other jury member(s): the form is then locked and appears on their page under "Waiting for your approval". <b>When all the needed approvals are in, the form is confirmed and you can print it and sign it.</b><span id="incRule"></span></div>
       <div class="mut" id="progTxt" style="margin-top:12px"></div>
       <div class="bar"><i id="progBar" style="width:0"></i></div>
       <div class="tools">
@@ -424,6 +424,7 @@ setInterval(tick,30000);
 function render(){
   SKEW=D.serverNow-Date.now();
   $('exName').textContent=D.name; $('exEmail').textContent=D.email;
+  $('incRule').innerHTML = D.incToUText ? '<br><br><b>Grade I (incomplete):</b> if you give a student grade I, the form must be completed with the final grade (S or U) and confirmed by the jury no later than <b>'+esc(D.incToUText)+'</b>. After that, every remaining grade I is changed to U automatically.' : '';   // the date is the admin's I-to-U setting
   let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
   if(D.dueText&&!(D.dates&&D.dates.length)) a+='<div class="notice'+(D.open?'':' closed')+'"><b>Due date:</b> '+esc(D.dueText)+'<br><span class="cnt" id="cnt"></span></div>';   // the Important dates box already shows the due date with its own countdown
   if(D.dates&&D.dates.length) a+='<div class="notice dates"><b>Important dates</b><ul style="margin:6px 0 0 18px;padding:0">'+D.dates.map(x=>'<li><b>'+esc(x.date)+'</b> &mdash; '+esc(x.label)+' <span class="dcnt" data-ms="'+x.ms+'"></span></li>').join('')+'</ul></div>';
