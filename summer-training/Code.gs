@@ -67,6 +67,7 @@ const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, 
             MARK1: 8, MARK2: 9, TOTAL: 10, GRADE: 11, SIM: 12, APPL: 13, ACCL: 14, REPORT: 15,
             LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36, INCOMPLETE: 37, HADI: 38 };   // R1..R1+10 = the 11 ratings
 const NCOLS = 38;
+const ROUND_COL = 39;   // 'Round': only for people reading the Sheet. It is after the form columns, so nothing else moves; the code never reads grades from it
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
@@ -152,12 +153,34 @@ function initSheet_(ss, name, headers) {
 }
 /** Sheets made by an older version get the new columns (the 11 ratings) added at the end. */
 function ensureColumns_(sh) {
-  if (sh.getMaxColumns() < NCOLS) sh.insertColumnsAfter(sh.getMaxColumns(), NCOLS - sh.getMaxColumns());
+  if (sh.getMaxColumns() < ROUND_COL) sh.insertColumnsAfter(sh.getMaxColumns(), ROUND_COL - sh.getMaxColumns());
   const have = sh.getRange(1, 1, 1, NCOLS).getValues()[0];
   let changed = false;
   for (let i = 0; i < NCOLS; i++) if (!have[i]) { have[i] = STUDENT_HEADERS[i]; changed = true; }
   if (changed) sh.getRange(1, 1, 1, NCOLS).setValues([have]).setFontWeight('bold').setBackground('#e8eefc');
+  const rh = String(sh.getRange(1, ROUND_COL, 1, 1).getValue());
+  if (rh !== 'Round') {
+    if (rh) sh.insertColumnsAfter(NCOLS, 1);   // a column somebody added by hand is kept: it moves one place to the right
+    sh.getRange(1, ROUND_COL, 1, 1).setValue('Round').setFontWeight('bold').setBackground('#e8eefc');
+    sh.getRange(1, ROUND_COL, sh.getMaxRows(), 1).setNumberFormat('@');
+  }
   return sh;
+}
+/** Writes the round name in every student row (and removes it from rows without a student). Call it while holding the script lock. */
+function fillRound_(sh, round) {
+  const n = sh.getLastRow();
+  if (n < 2) return;
+  const nos = sh.getRange(2, C.NO, n - 1, 1).getValues(), rg = sh.getRange(2, ROUND_COL, n - 1, 1), have = rg.getValues();
+  const want = nos.map(r => [normNo_(r[0]) ? safe_(round) : '']);
+  if (want.some((w, i) => w[0].replace(/^'/, '') !== String(have[i][0]))) rg.setValues(want);
+}
+/** The database Sheet shows the current round: in its file name and in the 'Round' column. A file name you chose yourself is not changed. */
+function showRound_() {
+  const ss = db_(), round = getSettings_().round, name = DB_NAME + ' - ' + round;
+  if (ss.getName() !== name && ss.getName().indexOf(DB_NAME) === 0) ss.rename(name);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;   // busy: the next opening of the admin page does it
+  try { fillRound_(sheet_('Students'), round); } finally { lock.releaseLock(); }
 }
 function sheet_(n) { return db_().getSheetByName(n); }
 /** Run once from the editor: authorizes everything and creates the database Sheet. */
@@ -209,7 +232,7 @@ function rowToStudent_(r, row) {
 function studentsOf_(sh) {
   const n = sh ? sh.getLastRow() : 0;
   if (n < 2) return [];
-  return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2));
+  return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2)).filter(x => x.no);   // rows without a student number are not students
 }
 /** The current list. A grade I needs no jury approval, so an approval request or confirmation left on one (from before this rule) no longer locks it. */
 function allStudents_() {
@@ -826,6 +849,7 @@ function adm_(t) { if (!t || !CacheService.getScriptCache().get('adm_' + t)) thr
 function adminOverview(t) {
   adm_(t);
   try { applyIncToU_(); } catch (e) { /* trigger retries */ }
+  try { showRound_(); } catch (e) { audit_('system', 'ROUND_NAME_FAILED', '', String(e.message || e)); }
   const st = allStudents_(), ex = {};
   st.forEach(s => {
     const e = ex[s.exEmail] = ex[s.exEmail] || { name: s.examiner, email: s.exEmail, count: 0, done: 0, final: 0, need: requiredFor_(s.exEmail) };
@@ -1126,6 +1150,7 @@ function adminAddStudent(t, o) {
     const sh = sheet_('Students'), row = sh.getLastRow() + 1;
     if (sh.getMaxRows() < row) sh.insertRowsAfter(sh.getMaxRows(), row - sh.getMaxRows());
     sh.getRange(row, 1, 1, 7).setValues([[safe_(examiner), exEmail, no, safe_(first), safe_(last), e1, e2]]);
+    fillRound_(sh, getSettings_().round);
     audit_('admin', 'ADD', no, JSON.stringify({ examiner: exEmail }));
     return { added: no };
   } finally { lock.releaseLock(); }
@@ -1259,6 +1284,7 @@ function adminImport(t, text, removeMissing, dryRun) {
       sh.getRange(start, 1, add.length, 7).setValues(add.map(r => [r.examiner, r.exEmail, r.no, r.first, r.last, r.email, r.email2]));
     }
     if (removeMissing) missing.map(s => s.row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));   // bottom-up
+    fillRound_(sh, getSettings_().round);
     audit_('admin', 'IMPORT', '', JSON.stringify({ added: res.added, updated: res.updated, removed: res.removing }));
     res.done = true;
     return res;
@@ -1297,6 +1323,7 @@ function adminArchiveRound(t, o, dryRun) {
     if (dryRun) return res;
 
     const src = db_();
+    fillRound_(sheet_('Students'), name);                               // the archived copy shows the name it is archived under
     const ss = SpreadsheetApp.create('Summer Training - ' + name);
     ['Students', 'Archived forms', 'Audit', 'Reports', 'Messages'].forEach(n => { const c = src.getSheetByName(n).copyTo(ss); c.setName(n); });
     const info = ss.insertSheet('Round info');
@@ -1309,12 +1336,13 @@ function adminArchiveRound(t, o, dryRun) {
     sheet_('Rounds').appendRow([new Date(), name, res.students, res.complete, res.finalized, res.archivedForms, ss.getId(), ss.getUrl(), cur.title, cur.dueDate || '']);
     // empty the live round
     const wipe = (sheet, cols) => { const n = sheet.getLastRow(); if (n > 1) sheet.getRange(2, 1, n - 1, cols).clearContent(); };
-    wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
+    wipe(sheet_('Students'), ROUND_COL); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
     const p = PropertiesService.getScriptProperties();
     p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', incToUDate: '', reportDue: '', contactDue: '', open: true })));   // the dates are set again for the new round; the reminder choices stay
     p.deleteProperty('LAST_REMINDER'); p.deleteProperty('LAST_INC_REMINDER');
     try { ensureReminderTrigger_(false); ensureIncTrigger_(false); } catch (e) {}
     audit_('admin', 'ARCHIVE_ROUND', '', JSON.stringify({ archived: name, url: ss.getUrl(), students: res.students, newRound: newRound }));
+    try { if (src.getName().indexOf(DB_NAME) === 0) src.rename(DB_NAME + ' - ' + newRound); } catch (e) {}
     res.done = true; res.url = ss.getUrl();
     return res;
   } finally { lock.releaseLock(); }
