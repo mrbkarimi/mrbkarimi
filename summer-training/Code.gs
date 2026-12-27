@@ -44,7 +44,8 @@ const CODE_REQUESTS_PER_HOUR = 15;   // code requests per e-mail address or stud
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
-const REQUIRED = [['sim', 'Similarity (%)'], ['simDec', 'Similarity decision'], ['simWhy', 'Reason for the similarity decision'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
+const SIM_LABEL = 'Similarity/AI contents (%)', SIM_LABEL_OLD = 'Similarity (%)';   // the number from Turnitin
+const REQUIRED = [['sim', SIM_LABEL], ['simDec', 'Your decision (similarity/AI)'], ['simWhy', 'Reason for your decision'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
 // The 11 rows of the evaluation form, each rated 1 (Low) .. 5 (High).  g=1: report based (Mark 1), g=2: presentation/format (Mark 2)
 const RATINGS = [
   { k: 'ra',  g: 1, label: '(a)',    header: '(a) Onsite activities',            text: 'Experience in at least 5 onsite construction activities related to Civil Engineering.' },
@@ -73,7 +74,7 @@ const EXTRA_HEADERS = ['Round', 'Similarity decision', 'Reason for the similarit
 const SHEET_COLS = NCOLS + EXTRA_HEADERS.length;
 const SIM_DECISIONS = { ACCEPT: 'Acceptable', CORRECT: 'Report must be corrected' };   // what the Sheet shows
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
-  'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
+  'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', SIM_LABEL, 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
   '(a)', '(b)', '(c)', '(d)', '(d) 2nd line', '(e)', '(f)', '(g)', '(h)', '(i)', '(j)', 'Finalized (signed) at', 'Finalized by', 'Jury approvals needed', 'Jury invited', 'Approvals (JSON)', 'Absent (did not attend)', 'Incomplete (I)', 'Had grade I (may finish until the I-to-U date)'];
 
@@ -143,7 +144,7 @@ function db_() {
     const ah = ARCHIVE_HEADERS(), max = ash.getMaxColumns();
     if (max < ah.length) ash.insertColumnsAfter(max, ah.length - max);
     const have = ash.getRange(1, 1, 1, ah.length).getValues()[0];
-    ah.forEach((h, i) => { if (have[i] === '') ash.getRange(1, i + 1, 1, 1).setValue(h); });
+    ah.forEach((h, i) => { if (have[i] === '' || (h === SIM_LABEL && have[i] === SIM_LABEL_OLD)) ash.getRange(1, i + 1, 1, 1).setValue(h); });
   }
   initSheet_(ss, 'Rounds', ROUND_HEADERS);
   initSheet_(ss, 'Reports', REPORT_HEADERS);
@@ -165,7 +166,7 @@ function ensureColumns_(sh) {
   if (sh.getMaxColumns() < SHEET_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), SHEET_COLS - sh.getMaxColumns());
   const have = sh.getRange(1, 1, 1, NCOLS).getValues()[0];
   let changed = false;
-  for (let i = 0; i < NCOLS; i++) if (!have[i]) { have[i] = STUDENT_HEADERS[i]; changed = true; }
+  for (let i = 0; i < NCOLS; i++) if (!have[i] || (i === C.SIM - 1 && have[i] === SIM_LABEL_OLD)) { have[i] = STUDENT_HEADERS[i]; changed = true; }
   if (changed) sh.getRange(1, 1, 1, NCOLS).setValues([have]).setFontWeight('bold').setBackground('#e8eefc');
   EXTRA_HEADERS.forEach((h, i) => {
     const col = NCOLS + 1 + i;
@@ -678,12 +679,12 @@ function saveStudent(t, noRaw, f) {
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
   let rt = {}, c, sim = '', simDec = '', simWhy = '', appL = '', accL = '', report = '', logbook = '';
   if (!absent) {   // the examiner decides about the similarity: there is no limit, and it never changes the marks
-    sim = num_(f.sim, 'Similarity', 0, 100);
-    simDec = pick_(f.simDec, [''].concat(Object.keys(SIM_DECISIONS)), 'Similarity decision');
+    sim = num_(f.sim, 'Similarity/AI contents', 0, 100);
+    simDec = pick_(f.simDec, [''].concat(Object.keys(SIM_DECISIONS)), 'Your decision (similarity/AI)');
     simWhy = norm_(f.simWhy);
-    if (simWhy.length > 500) throw new Error('The reason for the similarity decision is too long (max 500 characters).');
+    if (simWhy.length > 500) throw new Error('The reason for your similarity/AI decision is too long (max 500 characters).');
     if (simDec === 'CORRECT' && !incomplete) throw new Error('Not saved. "Report must be corrected" gives the grade I: tick "Grade I" too, or choose "Acceptable".');
-    if (simDec && simWhy && simWhy.length < 3) throw new Error('Not saved. Please write the reason for the similarity decision.');
+    if (simDec && simWhy && simWhy.length < 3) throw new Error('Not saved. Please write the reason for your similarity/AI decision.');
   }
   if (incomplete) {
     if (simDec || simWhy) {
@@ -1072,7 +1073,7 @@ function adminSendReminders(t) {
 function exportHeaders_() {
   return ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail']
     .concat(RATINGS.map(x => x.header))
-    .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
+    .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', SIM_LABEL,
              'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by',
              'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by', 'Absent (did not attend)', 'Incomplete (I)', 'Similarity decision', 'Reason for the similarity decision']);
 }
