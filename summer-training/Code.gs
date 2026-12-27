@@ -44,7 +44,7 @@ const CODE_REQUESTS_PER_HOUR = 15;   // code requests per e-mail address or stud
 const STUDENT_CODES_PER_HOUR = 60;   // brake for code requests that are not from an examiner address (students and strangers alike)
 const MAIL_RESERVE = 20;             // e-mails per day kept back for examiners and reminders; students get no code below this
 const REMINDER_HOUR = 9; // the daily reminder runs around 09:00 (script time zone)
-const REQUIRED = [['sim', 'Similarity (%)'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
+const REQUIRED = [['sim', 'Similarity (%)'], ['simDec', 'Similarity decision'], ['simWhy', 'Reason for the similarity decision'], ['appL', 'Application L.'], ['accL', 'Acceptance L.'], ['report', 'Report'], ['logbook', 'Logbook']];
 // The 11 rows of the evaluation form, each rated 1 (Low) .. 5 (High).  g=1: report based (Mark 1), g=2: presentation/format (Mark 2)
 const RATINGS = [
   { k: 'ra',  g: 1, label: '(a)',    header: '(a) Onsite activities',            text: 'Experience in at least 5 onsite construction activities related to Civil Engineering.' },
@@ -68,6 +68,10 @@ const C = { EXAMINER: 1, EXAMINER_EMAIL: 2, NO: 3, FIRST: 4, LAST: 5, EMAIL: 6, 
             LOGBOOK: 16, NOTES: 17, UPDATED: 18, UPDATED_BY: 19, R1: 20, FIN: 31, FIN_BY: 32, JURY_NEED: 33, JURY_INV: 34, APPR: 35, ABSENT: 36, INCOMPLETE: 37, HADI: 38 };   // R1..R1+10 = the 11 ratings
 const NCOLS = 38;
 const ROUND_COL = 39;   // 'Round': only for people reading the Sheet. It is after the form columns, so nothing else moves; the code never reads grades from it
+const SIMD_COL = 40, SIMW_COL = 41;   // the examiner's decision about the similarity and the reason; also after the form columns, so nothing else moves
+const EXTRA_HEADERS = ['Round', 'Similarity decision', 'Reason for the similarity decision'];   // columns 39, 40, 41
+const SHEET_COLS = NCOLS + EXTRA_HEADERS.length;
+const SIM_DECISIONS = { ACCEPT: 'Acceptable', CORRECT: 'Report must be corrected' };   // what the Sheet shows
 const STUDENT_HEADERS = ['Examiner', 'Examiner Email', 'St.No.', 'First Name', 'Surname', 'E-mail', 'Second E-mail',
   'Mark 1', 'Mark 2', 'Total (Mark 1 + Mark 2)', 'Grade (S/U)', 'Similarity (%)', 'Application L.', 'Acceptance L.',
   'Report', 'Logbook', 'Notes', 'Last Updated', 'Updated By',
@@ -135,7 +139,12 @@ function db_() {
   ensureColumns_(initSheet_(ss, 'Students', STUDENT_HEADERS));
   initSheet_(ss, 'Audit', ['Time', 'Who', 'Action', 'Student', 'Details']);
   const ash = initSheet_(ss, 'Archived forms', ARCHIVE_HEADERS());
-  { const ah = ARCHIVE_HEADERS(), cell = ash.getRange(1, ah.length); if (cell.getValue() === '') cell.setValue(ah[ah.length - 1]); }   // older Sheets get the new last column title
+  {   // older Sheets get the titles of the new last columns
+    const ah = ARCHIVE_HEADERS(), max = ash.getMaxColumns();
+    if (max < ah.length) ash.insertColumnsAfter(max, ah.length - max);
+    const have = ash.getRange(1, 1, 1, ah.length).getValues()[0];
+    ah.forEach((h, i) => { if (have[i] === '') ash.getRange(1, i + 1, 1, 1).setValue(h); });
+  }
   initSheet_(ss, 'Rounds', ROUND_HEADERS);
   initSheet_(ss, 'Reports', REPORT_HEADERS);
   initSheet_(ss, 'Devices', DEVICE_HEADERS);
@@ -153,17 +162,19 @@ function initSheet_(ss, name, headers) {
 }
 /** Sheets made by an older version get the new columns (the 11 ratings) added at the end. */
 function ensureColumns_(sh) {
-  if (sh.getMaxColumns() < ROUND_COL) sh.insertColumnsAfter(sh.getMaxColumns(), ROUND_COL - sh.getMaxColumns());
+  if (sh.getMaxColumns() < SHEET_COLS) sh.insertColumnsAfter(sh.getMaxColumns(), SHEET_COLS - sh.getMaxColumns());
   const have = sh.getRange(1, 1, 1, NCOLS).getValues()[0];
   let changed = false;
   for (let i = 0; i < NCOLS; i++) if (!have[i]) { have[i] = STUDENT_HEADERS[i]; changed = true; }
   if (changed) sh.getRange(1, 1, 1, NCOLS).setValues([have]).setFontWeight('bold').setBackground('#e8eefc');
-  const rh = String(sh.getRange(1, ROUND_COL, 1, 1).getValue());
-  if (rh !== 'Round') {
-    if (rh) sh.insertColumnsAfter(NCOLS, 1);   // a column somebody added by hand is kept: it moves one place to the right
-    sh.getRange(1, ROUND_COL, 1, 1).setValue('Round').setFontWeight('bold').setBackground('#e8eefc');
-    sh.getRange(1, ROUND_COL, sh.getMaxRows(), 1).setNumberFormat('@');
-  }
+  EXTRA_HEADERS.forEach((h, i) => {
+    const col = NCOLS + 1 + i;
+    if (String(sh.getRange(1, col, 1, 1).getValue()) === h) return;
+    const used = sh.getRange(1, col, Math.max(sh.getLastRow(), 1), 1).getValues().some(r => r[0] !== '');
+    if (used) sh.insertColumnsAfter(col - 1, 1);   // a column somebody added by hand is kept: it moves one place to the right
+    sh.getRange(1, col, 1, 1).setValue(h).setFontWeight('bold').setBackground('#e8eefc');
+    sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+  });
   return sh;
 }
 /** Writes the round name in every student row (and removes it from rows without a student). Call it while holding the script lock. */
@@ -224,7 +235,9 @@ function rowToStudent_(r, row) {
   s.hadI = s.incomplete || String(r[37] || '').toUpperCase() === 'YES';   // has had the grade I: may still be completed after the due date, until the I-to-U date
   s.incU = s.incomplete && s.grade === 'U';                      // the I was changed to U automatically after the deadline
   s.openI = s.incomplete && s.grade === 'I';                      // grade I is assigned directly: no jury approval and no evaluation form; the examiner can replace it later
-  s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? (!!s.notes && (s.grade === 'I' || s.grade === 'U')) :
+  s.simDec = Object.keys(SIM_DECISIONS).filter(k => SIM_DECISIONS[k] === norm_(r[SIMD_COL - 1]))[0] || '';   // '' on forms saved before this field existed: they stay complete
+  s.simWhy = s.simDec ? norm_(r[SIMW_COL - 1]) : '';
+  s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? ((!!s.notes || (s.simDec === 'CORRECT' && !!s.simWhy)) && (s.grade === 'I' || s.grade === 'U')) :
                (RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                 s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook);
   return s;
@@ -232,7 +245,7 @@ function rowToStudent_(r, row) {
 function studentsOf_(sh) {
   const n = sh ? sh.getLastRow() : 0;
   if (n < 2) return [];
-  return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2)).filter(x => x.no);   // rows without a student number are not students
+  return sh.getRange(2, 1, n - 1, Math.min(SHEET_COLS, sh.getMaxColumns())).getValues().map((r, i) => rowToStudent_(r, i + 2)).filter(x => x.no);   // rows without a student number are not students
 }
 /** The current list. A grade I needs no jury approval, so an approval request or confirmation left on one (from before this rule) no longer locks it. */
 function allStudents_() {
@@ -663,9 +676,21 @@ function saveStudent(t, noRaw, f) {
   if (absent && incomplete) throw new Error('Choose only one: did not attend (U) or incomplete (I).');
   const notes = norm_(f.notes);
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
-  let rt = {}, c, sim = '', appL = '', accL = '', report = '', logbook = '';
+  let rt = {}, c, sim = '', simDec = '', simWhy = '', appL = '', accL = '', report = '', logbook = '';
+  if (!absent) {   // the examiner decides about the similarity: there is no limit, and it never changes the marks
+    sim = num_(f.sim, 'Similarity', 0, 100);
+    simDec = pick_(f.simDec, [''].concat(Object.keys(SIM_DECISIONS)), 'Similarity decision');
+    simWhy = norm_(f.simWhy);
+    if (simWhy.length > 500) throw new Error('The reason for the similarity decision is too long (max 500 characters).');
+    if (simDec === 'CORRECT' && !incomplete) throw new Error('Not saved. "Report must be corrected" gives the grade I: tick "Grade I" too, or choose "Similarity acceptable".');
+    if (simDec && simWhy && simWhy.length < 3) throw new Error('Not saved. Please write the reason for the similarity decision.');
+  }
   if (incomplete) {
-    if (notes.length < 3) throw new Error('Not saved. Please write the reason why the grade is I (incomplete) and what is still missing (required).');
+    if (simDec || simWhy) {
+      const gap = REQUIRED.slice(0, 3).filter(r => ({ sim: sim, simDec: simDec, simWhy: simWhy })[r[0]] === '').map(r => r[1]);
+      if (gap.length) throw new Error('Not saved. Please fill in: ' + gap.join('; ') + '.');
+    }
+    if (simDec !== 'CORRECT' && notes.length < 3) throw new Error('Not saved. Please write the reason why the grade is I (incomplete) and what is still missing (required).');
     c = { mark1: '', mark2: '', total: '', grade: 'I' };
   } else if (absent) {
     if (notes.length < 3) throw new Error('Not saved. Please write the reason why the student did not attend (required).');
@@ -680,15 +705,14 @@ function saveStudent(t, noRaw, f) {
       if (!(n === 1 || n === 2 || n === 3 || n === 4 || n === 5)) throw new Error('Item ' + x.label + ' must be rated 1, 2, 3, 4 or 5.');
       rt[x.k] = n;
     });
-    sim = num_(f.sim, 'Similarity', 0, 100);
     const yn = ['', 'YES', 'NO'];
     appL = pick_(f.appL, yn, 'Application L.'); accL = pick_(f.accL, yn, 'Acceptance L.');
     report = pick_(f.report, yn, 'Report'); logbook = pick_(f.logbook, yn, 'Logbook');
     // everything except Notes must be filled in, otherwise NOTHING is saved
-    const v = { sim: sim, appL: appL, accL: accL, report: report, logbook: logbook };
+    const v = { sim: sim, simDec: simDec, simWhy: simWhy, appL: appL, accL: accL, report: report, logbook: logbook };
     const missing = (gaps.length ? ['evaluation form item' + (gaps.length > 1 ? 's ' : ' ') + gaps.join(', ')] : [])
       .concat(REQUIRED.filter(r => v[r[0]] === '').map(r => r[1]));
-    if (missing.length) throw new Error('Not saved. Please fill in: ' + missing.join('; ') + '.');
+    if (missing.length) throw new Error('Not saved. Please fill in: ' + missing.join('; ') + '.' + (f.simDec === undefined ? ' If you do not see all these fields, refresh the page.' : ''));
     c = computeMarks_(rt);
   }
 
@@ -702,7 +726,7 @@ function saveStudent(t, noRaw, f) {
       if (normNo_(keys[i][2]) === no && normEmail_(keys[i][1]) === email) { row = i + 2; break; }   // only YOUR students
     }
     if (!row) throw new Error('Student not found in your list.');
-    const cur = rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row);
+    const cur = rowToStudent_(sh.getRange(row, 1, 1, SHEET_COLS).getValues()[0], row);
     const oldAppr = cur.openI && (cur.finalized || cur.approvals.length > 0);   // a grade I sent to the jury before the rule changed: not locked, cleared below
     const fin = cur.openI ? '' : sh.getRange(row, C.FIN, 1, 1).getValue();
     if (fin) throw new Error('WARNING: this student\'s evaluation has already been confirmed (finalized) by ' + keys[row - 2][0] + ' on ' + fmt_(fin) +
@@ -716,13 +740,14 @@ function saveStudent(t, noRaw, f) {
     if (incomplete) { const iu = localMs_(s.incToUDate); if (iu !== null && Date.now() >= iu) throw new Error('Not saved. The date for changing grade I to U (' + dueText_(iu) + ') has passed, so grade I can no longer be given. Untick "Grade I" and enter the real grade, or tick "did not attend".'); }
     if (oldAppr) { clearApproval_(sh, row); audit_(email, 'GRADE_I_APPROVAL_CLEARED', no, cur.finalized ? 'was confirmed ' + cur.finalizedAt + ' by ' + cur.finalizedBy : 'approval request cancelled'); }
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
+    sh.getRange(row, SIMD_COL, 1, 2).setValues([[SIM_DECISIONS[simDec] || '', safe_(simWhy)]]);
     sh.getRange(row, C.ABSENT, 1, 1).setValue(absent ? 'YES' : '');
     sh.getRange(row, C.INCOMPLETE, 1, 1).setValue(incomplete ? 'YES' : '');
     if (incomplete) sh.getRange(row, C.HADI, 1, 1).setValue('YES');
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k])]);
-    audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
-    return pubForm_(rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row), nameMap_(allStudents_()));
+    audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, simDecision: simDec || undefined, simReason: simWhy.slice(0, 200) || undefined, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
+    return pubForm_(rowToStudent_(sh.getRange(row, 1, 1, SHEET_COLS).getValues()[0], row), nameMap_(allStudents_()));
   } finally { lock.releaseLock(); }
 }
 
@@ -753,7 +778,7 @@ function submitForApproval(t, noRaw, invitedRaw) {
     sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([[need, inv.join(','), JSON.stringify(ap)]]);
     if (ap.length >= need) sh.getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), st.examiner]]);
     audit_(email, 'SEND_FOR_APPROVAL', no, JSON.stringify({ need: need, invited: inv, total: st.total, grade: st.grade }));
-    const out = pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+    const out = pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, SHEET_COLS).getValues()[0], st.row), nameBy);
     out.mailNote = s.approvalEmail && !out.finalized ? notifyJury_(inv, st, nameBy, email, all) : '';
     return out;
   } finally { lock.releaseLock(); }
@@ -800,7 +825,7 @@ function approveStudent(t, noRaw, confirmed) {
     sh.getRange(st.row, C.APPR, 1, 1).setValues([[JSON.stringify(ap)]]);
     if (ap.length >= st.juryNeed) sh.getRange(st.row, C.FIN, 1, 2).setValues([[new Date(), ap.map(a => a.n || a.e).join('; ')]]);
     audit_(email, 'APPROVE', no, JSON.stringify({ approvals: ap.length, need: st.juryNeed }));
-    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameBy);
+    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, SHEET_COLS).getValues()[0], st.row), nameBy);
   } finally { lock.releaseLock(); }
 }
 
@@ -820,7 +845,7 @@ function withdrawApproval(t, noRaw) {
     const sh = sheet_('Students');
     sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([['', '', '']]);
     audit_(email, 'WITHDRAW', no, JSON.stringify({ approvalsHad: st.approvals.length }));
-    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, NCOLS).getValues()[0], st.row), nameMap_(all));
+    return pubForm_(rowToStudent_(sh.getRange(st.row, 1, 1, SHEET_COLS).getValues()[0], st.row), nameMap_(all));
   } finally { lock.releaseLock(); }
 }
 
@@ -829,7 +854,7 @@ function archiveForm_(st, reason, movedTo) {
   sheet_('Archived forms').appendRow([new Date(), reason, movedTo || ''].concat(exportRow_(st)).map(v => v === null ? '' : v));
   audit_('admin', 'ARCHIVE', st.no, reason + ' | examiner ' + st.exEmail);
 }
-function clearForm_(sh, row) { sh.getRange(row, C.MARK1, 1, NCOLS - C.MARK1 + 1).setValues([new Array(NCOLS - C.MARK1 + 1).fill('')]); }
+function clearForm_(sh, row) { sh.getRange(row, C.MARK1, 1, NCOLS - C.MARK1 + 1).setValues([new Array(NCOLS - C.MARK1 + 1).fill('')]); sh.getRange(row, SIMD_COL, 1, 2).setValues([['', '']]); }
 
 /* ===================== admin ===================== */
 function adminLogin(pw) {
@@ -1049,7 +1074,7 @@ function exportHeaders_() {
     .concat(RATINGS.map(x => x.header))
     .concat(['Mark 1 = (sum/45) x 50', 'Mark 2 = (sum/10) x 50', 'Total = Mark 1 + Mark 2', 'Grade: U/S', 'Similarity (%)',
              'Application L.', 'Acceptance L.', 'Report', 'Logbook', 'Notes', 'Last saved', 'Saved by',
-             'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by', 'Absent (did not attend)', 'Incomplete (I)']);
+             'Jury approvals needed', 'Approved by (date)', 'Finalized (signed) at', 'Finalized by', 'Absent (did not attend)', 'Incomplete (I)', 'Similarity decision', 'Reason for the similarity decision']);
 }
 function exportRow_(s) {
   const blank = v => (v === '' || v === undefined ? null : v);
@@ -1058,14 +1083,14 @@ function exportRow_(s) {
     .concat([blank(s.mark1), blank(s.mark2), blank(s.total), blank(s.grade), blank(s.sim), blank(s.appL), blank(s.accL),
              blank(s.report), blank(s.logbook), blank(s.notes), blank(s.updated), blank(s.updatedBy),
              blank(s.juryNeed), blank((s.approvals || []).map(a => (a.n || a.e) + ' (' + fmt_(a.t) + ')').join('; ')),
-             blank(s.finalizedAt), blank(s.finalizedBy), s.absent ? 'YES' : null, s.incomplete ? 'YES' : null]);
+             blank(s.finalizedAt), blank(s.finalizedBy), s.absent ? 'YES' : null, s.incomplete ? 'YES' : null, SIM_DECISIONS[s.simDec] || null, blank(s.simWhy)]);
 }
 function exportTableOf_(students) { return { headers: exportHeaders_(), rows: students.map(exportRow_) }; }
 function exportTable_() { return exportTableOf_(allStudents_()); }
 function archiveTable_() { return archiveTableOf_(sheet_('Archived forms')); }
 function archiveTableOf_(sh) {
   const n = sh ? sh.getLastRow() : 0, h = ARCHIVE_HEADERS();
-  const rows = n > 1 ? sh.getRange(2, 1, n - 1, h.length).getValues().map(r => r.map((v, i) => {
+  const rows = n > 1 ? sh.getRange(2, 1, n - 1, Math.min(h.length, sh.getMaxColumns())).getValues().map(r => h.map((_, i) => r[i] === undefined ? '' : r[i]).map((v, i) => {
     if (i === 0 && v) return fmt_(v);
     return v === '' ? null : cell_(v);
   })) : [];
@@ -1197,7 +1222,7 @@ function adminRemoveStudent(t, noRaw) {
     const had = !!st.updated;
     if (st.finalized) archiveForm_(st, 'Student removed from the list', '');
     audit_('admin', 'REMOVE', no, JSON.stringify({ name: st.first + ' ' + st.last, examiner: st.exEmail, ratings: RATINGS.map(x => st[x.k]).join(''),
-      mark1: st.mark1, mark2: st.mark2, total: st.total, grade: st.grade, sim: st.sim, appL: st.appL, accL: st.accL, report: st.report, logbook: st.logbook, notes: st.notes }));
+      mark1: st.mark1, mark2: st.mark2, total: st.total, grade: st.grade, sim: st.sim, simDecision: st.simDec, simReason: st.simWhy, appL: st.appL, accL: st.accL, report: st.report, logbook: st.logbook, notes: st.notes }));
     sheet_('Students').deleteRow(st.row);
     return { removed: no, hadGrades: had, archivedSigned: st.finalized };
   } finally { lock.releaseLock(); }
@@ -1336,7 +1361,7 @@ function adminArchiveRound(t, o, dryRun) {
     sheet_('Rounds').appendRow([new Date(), name, res.students, res.complete, res.finalized, res.archivedForms, ss.getId(), ss.getUrl(), cur.title, cur.dueDate || '']);
     // empty the live round
     const wipe = (sheet, cols) => { const n = sheet.getLastRow(); if (n > 1) sheet.getRange(2, 1, n - 1, cols).clearContent(); };
-    wipe(sheet_('Students'), ROUND_COL); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
+    wipe(sheet_('Students'), SHEET_COLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
     const p = PropertiesService.getScriptProperties();
     p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', incToUDate: '', reportDue: '', contactDue: '', open: true })));   // the dates are set again for the new round; the reminder choices stay
     p.deleteProperty('LAST_REMINDER'); p.deleteProperty('LAST_INC_REMINDER');
