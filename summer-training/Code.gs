@@ -197,6 +197,7 @@ function rowToStudent_(r, row) {
   s.incomplete = String(r[36] || '').toUpperCase() === 'YES';   // examiner gave the grade I (incomplete; reason in Notes)
   s.hadI = s.incomplete || String(r[37] || '').toUpperCase() === 'YES';   // has had the grade I: may still be completed after the due date, until the I-to-U date
   s.incU = s.incomplete && s.grade === 'U';                      // the I was changed to U automatically after the deadline
+  s.openI = s.incomplete && s.grade === 'I';                      // grade I is assigned directly: no jury approval and no evaluation form; the examiner can replace it later
   s.complete = s.absent ? (!!s.notes && s.grade === 'U') : s.incomplete ? (!!s.notes && (s.grade === 'I' || s.grade === 'U')) :
                (RATINGS.every(x => s[x.k] !== '') && s.mark1 !== '' && s.mark2 !== '' && !!s.grade &&
                 s.sim !== '' && !!s.appL && !!s.accL && !!s.report && !!s.logbook);
@@ -207,7 +208,11 @@ function studentsOf_(sh) {
   if (n < 2) return [];
   return sh.getRange(2, 1, n - 1, NCOLS).getValues().map((r, i) => rowToStudent_(r, i + 2));
 }
-function allStudents_() { return studentsOf_(sheet_('Students')); }
+/** The current list. A grade I needs no jury approval, so an approval request or confirmation left on one (from before this rule) no longer locks it. */
+function allStudents_() {
+  return studentsOf_(sheet_('Students')).map(s => s.openI ? Object.assign(s, { finalized: false, finalizedAt: '', finalizedBy: '', juryNeed: '', invited: [], approvals: [], waiting: false }) : s);
+}
+function clearApproval_(sh, row) { sh.getRange(row, C.FIN, 1, 5).setValues([['', '', '', '', '']]); }   // Finalized at/by, approvals needed, jury invited, approvals
 function nameMap_(all) { const m = {}; all.forEach(x => { if (x.exEmail && !m[x.exEmail]) m[x.exEmail] = x.examiner; }); return m; }
 function juryView_(s, nameBy) {
   const out = s.approvals.map(a => ({ email: a.e, name: a.n || nameBy[a.e] || a.e, state: 'approved', at: a.t ? fmt_(a.t) : '' }));
@@ -671,16 +676,19 @@ function saveStudent(t, noRaw, f) {
       if (normNo_(keys[i][2]) === no && normEmail_(keys[i][1]) === email) { row = i + 2; break; }   // only YOUR students
     }
     if (!row) throw new Error('Student not found in your list.');
-    const fin = sh.getRange(row, C.FIN, 1, 1).getValue();
+    const cur = rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row);
+    const oldAppr = cur.openI && (cur.finalized || cur.approvals.length > 0);   // a grade I sent to the jury before the rule changed: not locked, cleared below
+    const fin = cur.openI ? '' : sh.getRange(row, C.FIN, 1, 1).getValue();
     if (fin) throw new Error('WARNING: this student\'s evaluation has already been confirmed (finalized) by ' + keys[row - 2][0] + ' on ' + fmt_(fin) +
       ', so it cannot be changed. Ask the administrator to reopen it if it must be corrected.');
-    if (sh.getRange(row, C.APPR, 1, 1).getValue()) throw new Error('This form has been sent for jury approval, so it is locked. Withdraw the request first if you need to change it.');
+    if (!cur.openI && sh.getRange(row, C.APPR, 1, 1).getValue()) throw new Error('This form has been sent for jury approval, so it is locked. Withdraw the request first if you need to change it.');
     const wasAbsent = String(sh.getRange(row, C.ABSENT, 1, 1).getValue()).toUpperCase() === 'YES';
-    if (!w.open && !lateOk_(s, w, rowToStudent_(sh.getRange(row, 1, 1, NCOLS).getValues()[0], row))) throw new Error(w.reason);
+    if (!w.open && !lateOk_(s, w, cur)) throw new Error(w.reason);
     if (absent && !s.absentOption && !wasAbsent) throw new Error('Marking a student as absent is not switched on by the administrator.');
     const wasInc = String(sh.getRange(row, C.INCOMPLETE, 1, 1).getValue()).toUpperCase() === 'YES';
     if (incomplete && !s.incompleteOption && !wasInc) throw new Error('The grade I (incomplete) is not switched on by the administrator.');
     if (incomplete) { const iu = localMs_(s.incToUDate); if (iu !== null && Date.now() >= iu) throw new Error('Not saved. The date for changing grade I to U (' + dueText_(iu) + ') has passed, so grade I can no longer be given. Untick "Grade I" and enter the real grade, or tick "did not attend".'); }
+    if (oldAppr) { clearApproval_(sh, row); audit_(email, 'GRADE_I_APPROVAL_CLEARED', no, cur.finalized ? 'was confirmed ' + cur.finalizedAt + ' by ' + cur.finalizedBy : 'approval request cancelled'); }
     sh.getRange(row, C.MARK1, 1, 10).setValues([[c.mark1, c.mark2, c.total, c.grade, sim, appL, accL, report, logbook, safe_(notes)]]);
     sh.getRange(row, C.ABSENT, 1, 1).setValue(absent ? 'YES' : '');
     sh.getRange(row, C.INCOMPLETE, 1, 1).setValue(incomplete ? 'YES' : '');
@@ -706,6 +714,7 @@ function submitForApproval(t, noRaw, invitedRaw) {
     if (!lateOk_(s, w, st)) throw new Error(w.reason);
     if (st.finalized) throw new Error('WARNING: this student\'s evaluation has already been confirmed by ' + st.examiner + ' on ' + st.finalizedAt + '.');
     if (st.approvals.length) throw new Error('This form has already been sent for jury approval.');
+    if (st.openI) throw new Error('Grade I is assigned directly and does not need jury approval. When the student has finished, untick "Grade I", fill in the form and save it; then send it for approval.');
     if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be sent for approval.');
     const need = requiredFor_(email), nameBy = nameMap_(all), others = Object.keys(nameBy).filter(e => e !== email);
     if (need - 1 > others.length) throw new Error('The administrator requires ' + need + ' approvals, but there are only ' + (others.length + 1) + ' examiners. Ask the administrator to lower the number.');
@@ -885,6 +894,7 @@ function applyIncToU_() {
     const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), when = dueText_(at);
     list.forEach(x => {
       const note = (x.notes ? x.notes + '\n' : '') + '[Automatic: grade I was changed to U on ' + stamp + ' because the date for completing grade I (' + when + ') had passed.]';
+      if (x.finalized || x.approvals.length) clearApproval_(sh, x.row);   // the jury approved an I (old rule), not this U
       sh.getRange(x.row, C.TOTAL, 1, 1).setValue('');
       sh.getRange(x.row, C.GRADE, 1, 1).setValue('U');
       sh.getRange(x.row, C.NOTES, 1, 1).setValue(safe_(note));
@@ -913,7 +923,7 @@ function dayDiff_(dueMs, nowMs) {
 }
 
 /** Runs every day (trigger). Sends once per day on the 2 days before the due date and on the due date itself,
- *  only to examiners who still have students whose grades are not finalized. */
+ *  only to examiners who still have students whose grades are not finalized (a grade I counts as submitted). */
 function dailyReminders() {
   const s = getSettings_(), due = dueMs_(s);
   if (!s.reminders || !s.open || due === null) return { sent: 0, why: 'reminders are off or no due date' };
@@ -931,25 +941,30 @@ function dailyReminders() {
 function sendReminders_(s, due, who) {
   const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
   const dueTxt = due === null ? 'as soon as possible' : dueText_(due);
-  const all = allStudents_(), nameBy = nameMap_(all), tot = {}, by = {}, waitFor = {};
+  const all = allStudents_(), nameBy = nameMap_(all), tot = {}, by = {}, waitFor = {}, incs = {}, iu = localMs_(s.incToUDate);
   all.forEach(x => {
     tot[x.exEmail] = (tot[x.exEmail] || 0) + 1;
-    if (!x.finalized) (by[x.exEmail] = by[x.exEmail] || []).push(x);
+    if (x.openI) (incs[x.exEmail] = incs[x.exEmail] || []).push(x);                         // submitted as I: no jury approval, listed separately
+    else if (!x.finalized && !x.incU) (by[x.exEmail] = by[x.exEmail] || []).push(x);
     if (x.waiting) x.invited.forEach(e => { if (!x.approvals.some(a => a.e === e)) (waitFor[e] = waitFor[e] || []).push(x); });
   });
   const targets = {}; Object.keys(by).forEach(k => { targets[k] = 1; }); Object.keys(waitFor).forEach(k => { targets[k] = 1; });
+  if (who === 'admin') Object.keys(incs).forEach(k => { targets[k] = 1; });   // the button also reaches examiners who only have grade I students left
   const line = x => ' - ' + x.no + '  ' + x.first + ' ' + x.last;
   let sent = 0, failed = 0;
   const names = [];
   Object.keys(targets).forEach(email => {
-    const mine = by[email] || [], wf = waitFor[email] || [], nm = nameBy[email] || 'examiner';
+    const mine = by[email] || [], wf = waitFor[email] || [], gi = incs[email] || [], onlyI = !mine.length && !wf.length, nm = nameBy[email] || 'examiner';
     const body = 'Dear ' + nm + ',\n\n' +
-      'This is a reminder about the summer training evaluation forms. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n' +
+      (onlyI ? 'This is a reminder about your summer training students with grade I (incomplete).\n\n' :
+        'This is a reminder about the summer training evaluation forms. They must be completed ' + (due === null ? '' : 'by ') + dueTxt + '.\n\n') +
       (wf.length ? 'Waiting for YOUR approval (' + wf.length + '):\n' + wf.slice(0, 80).map(line).join('\n') + '\n\n' : '') +
       (mine.length ? 'Your forms not confirmed yet: ' + mine.length + ' of your ' + tot[email] + ' students:\n' + mine.slice(0, 80).map(line).join('\n') + '\n\n' : '') +
+      (gi.length ? 'Your students with grade I (incomplete): ' + gi.length + '\n' + gi.slice(0, 80).map(line).join('\n') + '\n' +
+        'When a student has finished, untick "Grade I", fill in the evaluation form to get S or U, and send it for jury approval' + (iu === null ? '.' : ' no later than ' + dueText_(iu) + '. After that, a remaining grade I is changed to U automatically.') + '\n\n' : '') +
       (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
-      'For each of your students: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n';
-    try { MailApp.sendEmail(email, 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(nm); }
+      (onlyI ? '' : 'For each of your students: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n');
+    try { MailApp.sendEmail(email, onlyI ? 'Reminder: summer training students with grade I' : 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(nm); }
     catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + email + ': ' + (err.message || err)); }
   });
   audit_(who, 'REMINDER', '', JSON.stringify({ sent: sent, failed: failed, examinersPending: Object.keys(targets).length }));
