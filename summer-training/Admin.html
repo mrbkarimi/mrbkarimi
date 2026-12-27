@@ -28,6 +28,17 @@
   .chk{display:flex;gap:8px;align-items:center;margin:12px 0} .chk input{width:18px;height:18px}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px} .stat{background:#f7f9ff;border-radius:10px;padding:10px}
   .stat b{font-size:1.3rem} .hint{color:var(--mut);font-size:.85rem}
+  /* settings page */
+  .sec1{border:1px solid var(--line);border-radius:12px;margin-bottom:12px} .sec1>summary{cursor:pointer;padding:12px 16px;font-weight:700;font-size:1.05rem;background:#f0f3fb;border-radius:11px} .sec1[open]>summary{border-radius:11px 11px 0 0}
+  .sec1>summary small{font-weight:400;color:var(--mut);margin-left:8px} .sec1>div{padding:8px 16px 16px} #p_se h3{font-size:.95rem;margin:14px 0 4px;color:var(--pri)}
+  .drow{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;padding:14px 0;border-bottom:1px solid var(--line)} .di input[type=date],.di input[type=time]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;margin:0 6px 4px 0}
+  .di input[type=date]{width:165px} .di input[type=time]{width:125px} .dwarn{color:var(--err);font-weight:600} .rl{display:block;margin-top:6px} .rl input[type=text]{width:90px;padding:5px 8px;margin:0 4px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 28px} .line{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px} .line button{margin:0}
+  .sw{display:flex;gap:12px;padding:9px 0;cursor:pointer;position:relative} .sw input{position:absolute;opacity:0;width:42px;height:24px;margin:0;cursor:pointer} .sw i{flex:none;width:42px;height:24px;border-radius:12px;background:#b4bdd0;position:relative;transition:background .15s}
+  .sw i::after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s} .sw input:checked+i{background:var(--ok)} .sw input:checked+i::after{left:21px} .sw input:focus-visible+i{outline:3px solid var(--pri);outline-offset:2px}
+  .sw b{display:block;line-height:1.35} .sw small{display:block;color:var(--mut);line-height:1.4} .sw.sub{margin-left:24px} .sw.off{opacity:.45}
+  .savebar{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid var(--line);padding:10px 0;margin-bottom:14px;display:flex;gap:4px 14px;align-items:center;flex-wrap:wrap} .savebar button{margin:0} .savebar .msg{margin:0} #dirtyTxt{color:var(--err);font-weight:600}
+  @media(max-width:700px){.drow{grid-template-columns:1fr}.sec1>summary small{display:block;margin-left:0}}
   .box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fafbff;margin-top:12px}
   .warnbox{background:var(--warn);border:1px solid #f0cf94} .bad{color:var(--err);font-weight:700}
   .bar{display:inline-block;width:80px;height:8px;background:#e3e8f5;border-radius:6px;overflow:hidden;vertical-align:middle} .bar i{display:block;height:100%;background:var(--ok)}
@@ -175,56 +186,74 @@
       </div>
     </div>
 
-    <div id="p_se" class="card" hidden>
+    <div id="p_se" class="card" hidden oninput="dirty(event)" onchange="dirty(event)">
       <h2>Settings</h2>
-      <label class="f">Page title</label><input id="s_title" type="text">
-      <label class="f">Current round name (for example Fall 26-27). Finished rounds are archived under their own name on the Rounds tab.</label><input id="s_round" type="text" maxlength="60">
-      <label class="f">Footer text at the bottom of the sign-in, examiner and student pages (leave empty for none)</label><input id="s_foot" type="text" maxlength="200" placeholder="Developed by ...">
-      <label class="f">Message shown to examiners at the top (optional)</label><textarea id="s_ann" style="font-family:inherit"></textarea>
-      <p class="hint">Marks and grade follow the CVLE300 evaluation form: Mark 1 = (&sum;/45) x 50, Mark 2 = (&sum;/10) x 50, Total out of 100, grade S if the total is 50 or more, otherwise U. They are calculated automatically from the examiner's ratings.</p>
-      <h3 style="margin:20px 0 2px;font-size:1.05rem">Deadlines and automatic reminders</h3>
-      <p class="hint" style="margin:0">Each semester, change only the dates and click Save settings: the reminder days follow the dates (<span id="tz"></span> time). E-mails go out around 09:00. Reminder days are the number of days before the date, separated by commas (0 = the day itself). Leave them empty for no reminder.</p>
-      <div class="box"><b>1. Students send their report</b> (check of format and missing documents)
-        <div class="grid"><div><label class="f">Last day</label><input id="s_rdue" type="datetime-local" oninput="daysInfo()"></div>
-        <div><label class="f">Reminder days before</label><input id="s_rrem" type="text" maxlength="40" oninput="daysInfo()"></div>
-        <div><label class="f">Send the reminder to</label><select id="s_rto" onchange="daysInfo()"><option value="">Nobody</option><option value="students">Students who have not sent a report</option><option value="examiners">Examiners of those students</option></select></div></div>
-        <div class="hint" id="i_r"></div></div>
-      <div class="box"><b>2. Grade submission (S, I or U)</b>
-        <div class="grid"><div><label class="f">Due date</label><input id="s_due" type="datetime-local" oninput="daysInfo()"></div>
-        <div><label class="f">Reminder days before</label><input id="s_grem" type="text" maxlength="40" oninput="daysInfo()"></div></div>
-        <div class="hint" id="i_g"></div>
-        <div class="chk" style="margin-bottom:0"><input id="s_lock" type="checkbox"><span>Nobody can save after the due date (examiners can still look)</span></div></div>
-      <div class="box"><b>3. Grade I to S or U</b> (after this date, every remaining grade I is changed to U automatically)
-        <div class="grid"><div><label class="f">Last day</label><input id="s_itou" type="datetime-local" oninput="daysInfo()"></div>
-        <div><label class="f">Reminder days before</label><input id="s_irem" type="text" maxlength="40" oninput="daysInfo()"></div></div>
-        <div class="hint" id="i_i"></div>
-        <div class="hint">Use 23:59 to include the whole day. Leave the date empty for no automatic change.</div></div>
-      <div class="hint" id="remInfo" style="margin-top:8px"></div>
-      <label class="f">Default number of approvals needed to confirm a form, including the examiner's own (1-5). You can set a different number for each examiner in the table on the Overview tab.</label><input id="s_jury" type="number" min="1" max="5" step="1">
-      <label class="f">Message shown to students on their page (for example: contact your examiner about the interview day). Leave empty for none.</label><textarea id="s_snote" style="font-family:inherit;min-height:80px"></textarea>
-      <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
-      <div class="chk"><input id="s_rep" type="checkbox" onchange="daysInfo()"><span>Students can send their report (PDF, up to 10 MB, 3 sends) from their page. It is e-mailed only to their own examiner, who can reply with comments. Nothing is stored except a log in the "Reports" tab of the database Sheet.</span></div>
-      <label class="f">Note shown to students above the report box, and added to the report e-mails (for example: this upload is only a check of format and content; the final submission is made at the interview). Leave empty for none.</label><textarea id="s_rnote" maxlength="500" style="font-family:inherit"></textarea>
-      <div class="chk"><input id="s_msg" type="checkbox"><span>Examiners can write <b>messages to their students</b> (shown on the student page, up to 1000 characters and 30 messages per student; the student sees who wrote it and the examiner sees whether it was read).</span></div>
-      <div class="chk"><input id="s_msgm" type="checkbox"><span>Also e-mail each message to the student (to both the E-mail and the Second e-mail; the student's reply goes to the examiner). Each message uses 1 to 2 e-mails of the daily Gmail limit.</span></div>
-      <div class="chk"><input id="s_apm" type="checkbox"><span>E-mail each <b>jury member</b> when an examiner sends a form for their approval (one e-mail per jury member, no grades in it; the jury member's reply goes to the examiner). Uses your daily e-mail limit.</span></div>
-      <div class="chk"><input id="s_nfh" type="checkbox"><span>When a student types a <b>student number that is not in the list</b>, show a pop-up asking the student to check the registration for CVLE 300. <i>Note: this tells anyone who types a number whether it is registered. Untick it to give the same neutral answer for every number.</i></span></div>
-      <label class="f">Text of that pop-up (up to 800 characters)</label><textarea id="s_nft" rows="7" maxlength="800"></textarea>
-      <div class="chk"><input id="s_abs" type="checkbox"><span>Examiners can mark a student as <b>absent</b> (did not attend the evaluation). The student then gets grade <b>U</b> with a required written reason, and the form still needs the normal jury approvals. Switch off to hide the option (forms already marked stay as they are).</span></div>
-      <div class="chk"><input id="s_inc" type="checkbox"><span>Examiners can give a student the grade <b>I</b> (incomplete) when the work is not finished yet. A written reason saying what is still missing is required. The grade I is assigned directly, without jury approval and without an evaluation form. The examiner can replace it later with S or U, which then needs the normal jury approval.</span></div>
-      <div class="chk"><input id="s_stu" type="checkbox"><span>Students can sign in (with their student number only; the one-time code goes to both their E-mail and their Second E-mail from the list) to see who their examiner is. They cannot see grades.</span></div>
-      <div class="chk"><input id="s_open" type="checkbox"><span>Grade entry open (untick to lock all grades now: examiners can look but not save)</span></div>
-      <label class="f">"Remember this computer" on the sign-in page: number of days (0 = switched off, maximum 90). Examiners and students who tick it do not need a new code on that computer until the days are over or they click Sign out. Anyone using that computer meanwhile can open their page, so tell people not to tick it on shared computers.</label><input id="s_remd" type="number" min="0" max="90" step="1" style="max-width:120px">
-      <button class="sec" id="bdev" onclick="revokeDevices()">Sign out all remembered computers</button>
-      <label class="f">Someone sees "Too many code requests"? (Each e-mail or student number can ask for 15 codes per hour, one per minute.) Type the e-mail address or student number and click the button to let them try again now.</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="s_rl" type="text" placeholder="e-mail address or student number" style="max-width:320px"><button class="sec" id="brl" onclick="resetLimit()" style="margin:0">Reset code limit</button></div>
-      <button id="bs" onclick="saveSettings()">Save settings</button>
-      <div id="smsg" class="msg"></div>
-      <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-      <h3 style="margin:0 0 4px;font-size:1.05rem">Send a reminder now</h3>
+      <details class="sec1" open><summary>1. Dates <small>Set these every semester</small></summary><div>
+        <p class="hint">In the order of the process. All times are <span id="tz"></span> time. If you choose only a date, the time is set to 23:59, the end of that day. Leave a date empty if you do not need it.</p>
+        <div class="drow"><div class="dt"><b>Students: last day to send the report</b><div class="hint">After it, the upload on the student page is <b>closed</b>. Students and examiners see this date.</div></div>
+          <div class="di"><input id="s_rdue" type="hidden"><input id="s_rdue_d" type="date" aria-label="Students: last day to send the report: date" oninput="dtSync('s_rdue')"><input id="s_rdue_t" type="time" aria-label="Students: last day to send the report: time" oninput="dtSync('s_rdue')"><button type="button" class="sec sm" onclick="dtSet('s_rdue','');dirty()">Clear</button>
+            <div class="hint dwarn" id="s_rdue_w"></div></div></div>
+        <div class="drow"><div class="dt"><b>Students: last day to contact their examiner</b><div class="hint">Only a <b>message</b> on the student page: nothing is closed. After it, students read that late contact will not be considered.</div></div>
+          <div class="di"><input id="s_cdue" type="hidden"><input id="s_cdue_d" type="date" aria-label="Students: last day to contact their examiner: date" oninput="dtSync('s_cdue')"><input id="s_cdue_t" type="time" aria-label="Students: last day to contact their examiner: time" oninput="dtSync('s_cdue')"><button type="button" class="sec sm" onclick="dtSet('s_cdue','');dirty()">Clear</button>
+            <div class="hint dwarn" id="s_cdue_w"></div></div></div>
+        <div class="drow"><div class="dt"><b>Examiners: grade submission (S, I or U)</b><div class="hint">The due date for all grades. The switch "Lock grades after the due date" below decides if saving is closed after it.</div></div>
+          <div class="di"><input id="s_due" type="hidden"><input id="s_due_d" type="date" aria-label="Examiners: grade submission (S, I or U): date" oninput="dtSync('s_due')"><input id="s_due_t" type="time" aria-label="Examiners: grade submission (S, I or U): time" oninput="dtSync('s_due')"><button type="button" class="sec sm" onclick="dtSet('s_due','');dirty()">Clear</button>
+            <div class="hint dwarn" id="s_due_w"></div><label class="rl">Remind examiners <input id="s_grem" type="text" maxlength="40" oninput="daysInfo()"> days before</label><div class="hint" id="i_g"></div></div></div>
+        <div class="drow"><div class="dt"><b>Examiners: grade I to S or U</b><div class="hint">After it, every remaining grade I is <b>changed to U</b> automatically.</div></div>
+          <div class="di"><input id="s_itou" type="hidden"><input id="s_itou_d" type="date" aria-label="Examiners: grade I to S or U: date" oninput="dtSync('s_itou')"><input id="s_itou_t" type="time" aria-label="Examiners: grade I to S or U: time" oninput="dtSync('s_itou')"><button type="button" class="sec sm" onclick="dtSet('s_itou','');dirty()">Clear</button>
+            <div class="hint dwarn" id="s_itou_w"></div><label class="rl">Remind examiners <input id="s_irem" type="text" maxlength="40" oninput="daysInfo()"> days before</label><div class="hint" id="i_i"></div></div></div>
+        <div class="hint">Reminders go only to examiners who are not finished, around 09:00, and always follow the dates above. Write the days separated by commas (0 = the day itself). Leave empty for no reminder.</div>
+        <div class="hint bad" id="remInfo"></div>
+      </div></details>
+
+      <details class="sec1" open><summary>2. What is allowed <small>Switches for examiners, students and e-mails</small></summary><div class="cols">
+        <div><h3>Examiners</h3>
+        <label class="sw"><input id="s_open" type="checkbox"><i></i><span><b>Grade entry is open</b><small>Switch off to lock all grades now. Examiners can still look.</small></span></label>
+        <label class="sw"><input id="s_lock" type="checkbox"><i></i><span><b>Lock grades after the due date</b><small>Students with grade I can still be completed until their own date.</small></span></label>
+        <label class="sw"><input id="s_inc" type="checkbox"><i></i><span><b>Allow grade I (incomplete)</b><small>A written reason is required. It needs no jury approval until it is replaced by S or U.</small></span></label>
+        <label class="sw"><input id="s_abs" type="checkbox"><i></i><span><b>Allow "did not attend" (grade U)</b><small>A written reason and the normal jury approval are required.</small></span></label>
+        <label class="sw"><input id="s_msg" type="checkbox" onchange="deps()"><i></i><span><b>Allow messages to students</b><small>Shown on the student page. Up to 30 messages per student.</small></span></label>
+        </div><div><h3>Students</h3>
+        <label class="sw"><input id="s_stu" type="checkbox" onchange="deps()"><i></i><span><b>Students can sign in</b><small>With their student number, to see their examiner. They cannot see grades.</small></span></label>
+        <label class="sw sub"><input id="s_rep" type="checkbox" onchange="deps()"><i></i><span><b>Students can send their report</b><small>One PDF up to 10 MB, 3 times. It is e-mailed to their own examiner only.</small></span></label>
+        <label class="sw"><input id="s_nfh" type="checkbox" onchange="deps()"><i></i><span><b>Tell students if their number is not in the list</b><small>Shows a pop-up at sign-in. Anyone who types a number can then see if it is registered.</small></span></label>
+        </div><div><h3>E-mails</h3>
+        <label class="sw"><input id="s_apm" type="checkbox"><i></i><span><b>E-mail jury members</b><small>When an examiner sends a form for their approval. No grades in it.</small></span></label>
+        <label class="sw"><input id="s_msgm" type="checkbox"><i></i><span><b>E-mail messages to the student</b><small>To both student addresses. Needs "Allow messages to students".</small></span></label>
+          <div class="hint">These use your daily Gmail limit.</div>
+          <h3>Jury</h3>
+          <label class="f" for="s_jury" style="margin-top:0">Approvals needed per form</label><input id="s_jury" type="number" min="1" max="5" step="1" style="max-width:90px">
+          <div class="hint">1 to 5, including the examiner's own. You can set another number for one examiner on the Overview tab.</div>
+        </div>
+      </div></details>
+
+      <details class="sec1"><summary>3. Texts <small>Title, messages and notes shown on the pages</small></summary><div>
+        <label class="f" for="s_title">Page title</label><div class="hint">Shown at the top of every page.</div><input id="s_title" type="text" >
+        <label class="f" for="s_round">Name of the current round</label><div class="hint">For example Fall 26-27. Finished rounds are archived under this name.</div><input id="s_round" type="text" maxlength="60">
+        <label class="f" for="s_foot">Footer</label><div class="hint">At the bottom of the sign-in, examiner and student pages. Empty = none.</div><input id="s_foot" type="text" maxlength="200" placeholder="Developed by ...">
+        <label class="f" for="s_ann">Message to examiners</label><div class="hint">At the top of the examiner page. Empty = none.</div><textarea id="s_ann" ></textarea>
+        <label class="f" for="s_snote">Message to students</label><div class="hint">On the student page, for example how to arrange the interview. Empty = none.</div><textarea id="s_snote" ></textarea>
+        <div id="g_rnote">
+        <label class="f" for="s_rnote">Note about the report</label><div class="hint">Above the report box, and in the report e-mails. Empty = none.</div><textarea id="s_rnote" maxlength="500"></textarea>
+        </div><div id="g_nft">
+        <label class="f" for="s_nft">Pop-up when a student number is not in the list</label><div class="hint">Up to 800 characters. If you empty it, the standard text is used.</div><textarea id="s_nft" rows="7" maxlength="800"></textarea>
+        </div>
+      </div></details>
+
+      <details class="sec1"><summary>4. Sign-in help <small>Remembered computers and code limits</small></summary><div>
+        <label class="f" for="s_remd">"Remember this computer": number of days</label><div class="hint">0 = switched off, maximum 90. People who tick it need no new code on that computer until the days are over. Tell them not to use it on shared computers.</div>
+        <div class="line"><input id="s_remd" type="number" min="0" max="90" step="1" style="max-width:90px"><button class="sec" id="bdev" onclick="revokeDevices()">Sign out all remembered computers</button></div>
+        <label class="f" for="s_rl">Someone sees "Too many code requests"?</label><div class="hint">Type the e-mail address or student number, and they can ask for a code again now. This works at once, without Save.</div>
+        <div class="line"><input id="s_rl" type="text" placeholder="e-mail address or student number" style="max-width:320px"><button class="sec" id="brl" onclick="resetLimit()">Reset code limit</button></div>
+      </div></details>
+
+      <div class="savebar"><button id="bs" onclick="saveSettings()">Save settings</button><span id="dirtyTxt"></span><div id="smsg" class="msg" role="status"></div></div>
+
+      <div class="box"><h3 style="margin-top:0">Send a reminder now</h3>
       <div id="nextRem"></div>
       <button id="br" class="sec" onclick="remindNow()">Send reminder now</button>
-      <div id="rmsg" class="msg"></div>
+      <div id="rmsg" class="msg"></div></div>
+      <p class="hint">Marks and grade follow the CVLE300 evaluation form: Mark 1 = (&sum;/45) x 50, Mark 2 = (&sum;/10) x 50, grade S if the total is 50 or more, otherwise U.</p>
     </div>
   </div>
 </div>
@@ -267,27 +296,39 @@ function load(){
     .withFailureHandler(e=>{ guard(null,'rmmsg')(e); }).adminOverview(T);
 }
 
-/* shows on which days each reminder will go out, as the admin types */
+/* date + time are two fields; the hidden field (s_due ...) holds the value that is saved. A date without a time means the end of that day. */
+const DATES=['s_rdue','s_cdue','s_due','s_itou'];
+function dtSet(id,v){ v=v||''; $(id).value=v; $(id+'_d').value=v.slice(0,10); $(id+'_t').value=v.slice(11,16); daysInfo(); }
+function dtSync(id){ const d=$(id+'_d').value; if(d&&!$(id+'_t').value&&document.activeElement!==$(id+'_t')) $(id+'_t').value='23:59'; $(id).value=d?d+'T'+($(id+'_t').value||'23:59'):''; daysInfo(); }
+/* reminder days and warnings, as the admin types */
 function daysInfo(){
   const now=new Date(), today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate());
-  [['s_rdue','s_rrem','i_r'],['s_due','s_grem','i_g'],['s_itou','s_irem','i_i']].forEach(x=>{
+  DATES.forEach(id=>{ const v=$(id).value, h=v.slice(11,16); $(id+'_w').textContent=v&&h<'06:00'?'Check the time: '+h+' is at night, at the START of this day. For the whole day use 23:59.':''; });
+  if($('s_due').value&&$('s_itou').value&&$('s_itou').value<=$('s_due').value) $('s_itou_w').textContent='This date should be after the grade submission date.';
+  if($('s_rdue').value&&$('s_cdue').value&&$('s_cdue').value<$('s_rdue').value) $('s_cdue_w').textContent='This is before the last day to send the report.';
+  [['s_due','s_grem','i_g'],['s_itou','s_irem','i_i']].forEach(x=>{
     const d=$(x[0]).value.slice(0,10), p=$(x[1]).value.split(/[\s,;]+/).filter(String), i=$(x[2]);
-    if(x[2]==='i_r'&&!$('s_rto').value) i.textContent='No reminder: choose who should get it.';
-    else if(x[2]==='i_r'&&!$('s_rep').checked) i.textContent='No reminder: sending reports is switched off below.';
-    else if(!p.length) i.textContent='No automatic reminder.';
+    if(!p.length) i.textContent='No automatic reminder.';
     else if(!p.every(n=>/^\d{1,2}$/.test(n)&&Number(n)<=60)) i.textContent='Not valid. Write whole numbers from 0 to 60, for example: 7, 2';
     else if(!d) i.textContent='No date set, so no reminder.';
     else i.textContent='Reminders: '+p.map(Number).filter((n,k,a)=>a.indexOf(n)===k).sort((a,b)=>b-a).map(n=>{ const ms=Date.parse(d+'T00:00:00Z')-n*86400000;
       return new Date(ms).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'})+(ms<today?' (passed)':''); }).join(', ')+'.';
   });
 }
+/* switches that depend on another switch look inactive (their own value is kept) */
+function deps(){
+  const off=(id,v)=>$(id).closest('.sw').classList.toggle('off',v);
+  off('s_rep',!$('s_stu').checked); off('s_msgm',!$('s_msg').checked);
+  $('g_rnote').hidden=!$('s_rep').checked; $('g_nft').hidden=!$('s_nfh').checked;
+}
+function dirty(e){ if(e&&e.target&&e.target.id==='s_rl') return; $('dirtyTxt').textContent='Not saved yet'; msg('smsg',''); }
 /* what the button would send at this moment */
 function showNext(){
   const n=D.nextReminder, b=$('br'); b.disabled=!n||!!n.none||!n.count;
   if(!n) { $('nextRem').innerHTML=''; return; }
-  const what={report:'student reports',grade:'grade submission',inc:'grade I to S or U'}[n.kind];
-  $('nextRem').innerHTML=n.none?'<p class="hint">All deadlines have passed. Set the new dates above and save.</p>':
-    '<p class="hint">The button always uses the <b>next deadline</b>. Now that is <b>'+esc(what)+'</b>'+(n.date?', '+esc(n.date):'')+'. '+(n.count?'It would send <b>'+esc(n.count)+'</b> e-mail'+(n.count===1?'':'s')+' to '+esc(n.to)+'.':'Nobody needs a reminder for it at the moment.')+' This uses the saved dates.</p>'+
+  const what={grade:'grade submission',inc:'grade I to S or U'}[n.kind];
+  $('nextRem').innerHTML=n.none?'<p class="hint">All deadlines have passed. Set the new dates in section 1 and save.</p>':
+    '<p class="hint">The button always uses the <b>next deadline</b>. Now that is <b>'+esc(what)+'</b>'+(n.date?', '+esc(n.date):'')+'. '+(n.count?'It would send <b>'+esc(n.count)+'</b> e-mail'+(n.count===1?'':'s')+' to examiners.':'Nobody needs a reminder for it at the moment.')+' This uses the saved dates.</p>'+
     (n.count?'<details><summary class="hint" style="cursor:pointer">Show the first e-mail as an example</summary><div class="box" style="white-space:pre-wrap;overflow-wrap:anywhere"><b>'+esc(n.subject)+'</b>\n\n'+esc(n.body)+'</div></details>':'');
 }
 function render(){
@@ -301,9 +342,9 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_grem').value=s.reminders===false?'':(s.gradeRemindDays==null?'2, 1, 0':s.gradeRemindDays); $('s_rrem').value=s.reportRemindDays==null?'7, 2':s.reportRemindDays; $('s_rto').value=s.reportRemindTo||''; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_inc').checked=!!s.incompleteOption; $('s_apm').checked=s.approvalEmail!==false; $('s_nfh').checked=s.notFoundHint!==false; $('s_nft').value=s.notFoundText||''; $('s_msg').checked=s.messages!==false; $('s_msgm').checked=s.messageEmail!==false; $('s_rep').checked=s.reports!==false; $('s_itou').value=s.incToUDate||''; $('s_irem').value=s.incRemindDays==null?'7, 2':s.incRemindDays; $('s_rdue').value=s.reportDue||''; $('s_rnote').value=(s.reportNote==null?'':s.reportNote); $('s_remd').value=(s.rememberDays==null?30:s.rememberDays); $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; dtSet('s_due',s.dueDate); $('s_lock').checked=s.lockAfterDue; $('s_grem').value=s.reminders===false?'':(s.gradeRemindDays==null?'2, 1, 0':s.gradeRemindDays); $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; dtSet('s_cdue',s.contactDue||''); $('s_abs').checked=!!s.absentOption; $('s_inc').checked=!!s.incompleteOption; $('s_apm').checked=s.approvalEmail!==false; $('s_nfh').checked=s.notFoundHint!==false; $('s_nft').value=s.notFoundText||''; $('s_msg').checked=s.messages!==false; $('s_msgm').checked=s.messageEmail!==false; $('s_rep').checked=s.reports!==false; dtSet('s_itou',s.incToUDate||''); $('s_irem').value=s.incRemindDays==null?'7, 2':s.incRemindDays; dtSet('s_rdue',s.reportDue||''); $('s_rnote').value=(s.reportNote==null?'':s.reportNote); $('s_remd').value=(s.rememberDays==null?30:s.rememberDays); $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderWanted&&!D.reminderScheduled ? 'The automatic reminders are NOT scheduled yet: click Save settings (or run "setup" once in the Apps Script editor).' : '';
-  daysInfo(); showNext();
+  daysInfo(); deps(); $('dirtyTxt').textContent=''; showNext();
   renderStudents();
 }
 function renderStudents(){
@@ -423,7 +464,7 @@ function saveSettings(){
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,gradeRemindDays:$('s_grem').value,reportRemindDays:$('s_rrem').value,reportRemindTo:$('s_rto').value,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,incToUDate:$('s_itou').value,incRemindDays:$('s_irem').value,reportNote:$('s_rnote').value,absentOption:$('s_abs').checked,incompleteOption:$('s_inc').checked,rememberDays:$('s_remd').value,messages:$('s_msg').checked,messageEmail:$('s_msgm').checked,approvalEmail:$('s_apm').checked,notFoundHint:$('s_nfh').checked,notFoundText:$('s_nft').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,gradeRemindDays:$('s_grem').value,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,incToUDate:$('s_itou').value,incRemindDays:$('s_irem').value,reportNote:$('s_rnote').value,absentOption:$('s_abs').checked,incompleteOption:$('s_inc').checked,rememberDays:$('s_remd').value,messages:$('s_msg').checked,messageEmail:$('s_msgm').checked,approvalEmail:$('s_apm').checked,notFoundHint:$('s_nfh').checked,notFoundText:$('s_nft').value});
 }
 function resetLimit(){
   const v=$('s_rl').value.trim(), b=$('brl'); if(!v) return msg('smsg','Type an e-mail address or a student number first.');

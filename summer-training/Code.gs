@@ -21,9 +21,7 @@ const DEFAULTS = {
   incompleteOption: false, // examiners may give a student the grade I (incomplete; reason required); the admin switches this on/off
   reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
   incToUDate: '',        // optional: from this moment every grade I (incomplete) is changed to U automatically ('yyyy-MM-ddTHH:mm'; empty = never)
-  // automatic reminders: how many days before each deadline they are sent (0 = the day itself; empty = none). Only the dates change every round.
-  reportRemindDays: '7, 2',    // before reportDue
-  reportRemindTo: '',          // who gets it: 'students' (who sent no report yet), 'examiners' (of those students) or '' = nobody
+  // automatic reminders to examiners: how many days before each deadline they are sent (0 = the day itself; empty = none). Only the dates change every round.
   gradeRemindDays: '2, 1, 0',  // before dueDate
   incRemindDays: '7, 2',       // before incToUDate
   reportNote: 'Please note: this upload is only to check the format, content and other details of your report. It is NOT the final submission. The final submission will be made during the interview.',   // shown to students above the report box, and added to the report e-mails (empty = none)
@@ -852,7 +850,7 @@ function adminSaveSettings(t, o) {
   const due = norm_(o.dueDate), contactDue = norm_(o.contactDue), reportDue = norm_(o.reportDue), incToU = norm_(o.incToUDate);
   if (incToU && !validDue_(incToU)) throw new Error('The date for changing grade I to U is not valid.');
   const days = {};
-  [['reportRemindDays', 'report'], ['gradeRemindDays', 'grade submission'], ['incRemindDays', 'grade I']].forEach(x => {
+  [['gradeRemindDays', 'grade submission'], ['incRemindDays', 'grade I']].forEach(x => {
     days[x[0]] = remindDays_(o[x[0]] === undefined ? DEFAULTS[x[0]] : o[x[0]]);
     if (!days[x[0]]) throw new Error('The days for the ' + x[1] + ' reminder are not valid. Write whole numbers from 0 to 60 separated by commas, for example: 7, 2');
   });
@@ -861,7 +859,6 @@ function adminSaveSettings(t, o) {
   if (contactDue && !validDue_(contactDue)) throw new Error('The date for students to contact their examiner is not valid.');
   const s = { title: norm_(o.title).slice(0, 120) || DEFAULTS.title, open: !!o.open,
               announcement: norm_(o.announcement).slice(0, 1000), dueDate: due, lockAfterDue: !!o.lockAfterDue, reminders: days.gradeRemindDays.length > 0, gradeRemindDays: days.gradeRemindDays.join(', '),
-              reportRemindDays: days.reportRemindDays.join(', '), reportRemindTo: ['students', 'examiners'].indexOf(o.reportRemindTo) >= 0 ? o.reportRemindTo : '',
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
@@ -939,17 +936,16 @@ function dayDiff_(dueMs, nowMs) {
   return Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(n + 'T00:00:00Z')) / 86400000);
 }
 
-/* ---- the three deadlines: each has its own date, reminder days and text; everything below follows the dates in Settings ---- */
+/* ---- the two examiner deadlines (grade submission, grade I to S or U): each has its own date, reminder days and text; everything below follows the dates in Settings ---- */
 function deadline_(s, kind) {
-  if (kind === 'report') return { kind: kind, ms: s.reports && s.studentAccess && s.reportRemindTo ? localMs_(s.reportDue) : null, days: s.reportRemindDays, key: 'LAST_REPORT_REMINDER' };
   if (kind === 'grade') return { kind: kind, ms: s.open ? dueMs_(s) : null, days: s.reminders ? s.gradeRemindDays : '', key: 'LAST_REMINDER' };
   return { kind: 'inc', ms: s.open ? localMs_(s.incToUDate) : null, days: s.incRemindDays, key: 'LAST_INC_REMINDER' };
 }
 /** Is the dailyReminders trigger needed? (the grade I reminder runs from the dailyIncToU trigger) */
-function wantsDaily_(s) { return (s.reminders && !!s.dueDate) || (s.reports && !!s.reportRemindTo && !!s.reportDue); }
+function wantsDaily_(s) { return s.reminders && !!s.dueDate; }
 
-/** Daily trigger: report and grade submission reminders. */
-function dailyReminders() { return { report: dailyReminder_('report'), grade: dailyReminder_('grade') }; }
+/** Daily trigger: grade submission reminder. */
+function dailyReminders() { return dailyReminder_('grade'); }
 /** Sends the automatic reminder of one deadline if today is one of its days (at most once per day). */
 function dailyReminder_(kind) {
   const s = getSettings_(), d = deadline_(s, kind), now = Date.now();
@@ -962,11 +958,11 @@ function dailyReminder_(kind) {
 }
 /** The deadline "Send reminder now" is about: the next one that has not passed. Null if there is nothing left to remind about. */
 function nextDeadline_(s) {
-  const up = ['report', 'grade', 'inc'].map(k => deadline_(s, k)).filter(d => d.ms !== null && d.ms > Date.now()).sort((a, b) => a.ms - b.ms);
+  const up = ['grade', 'inc'].map(k => deadline_(s, k)).filter(d => d.ms !== null && d.ms > Date.now()).sort((a, b) => a.ms - b.ms);
   return up[0] || (windowState_(s).open ? { kind: 'grade', ms: null } : null);   // no date ahead but grades can still be entered: "as soon as possible"
 }
 
-/** Builds the e-mails of one reminder (nothing is sent here): [{ to, replyTo, name, subject, body }]. */
+/** Builds the e-mails of one reminder (nothing is sent here): [{ to, name, subject, body }]. */
 function buildReminders_(s, kind, ms, all) {
   const url = (function () { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } })();
   const dueTxt = ms === null ? 'as soon as possible' : 'by ' + dueText_(ms), short = ms === null ? 'soon' : Utilities.formatDate(new Date(ms), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm');
@@ -974,19 +970,6 @@ function buildReminders_(s, kind, ms, all) {
   const block = (title, list) => list.length ? title + '\n' + list.slice(0, 80).map(line).join('\n') + '\n\n' : '';
   const group = (list, keys) => { const m = {}; list.forEach(x => keys(x).forEach(k => { (m[k] = m[k] || []).push(x); })); return m; };
   const own = x => [x.exEmail], signIn = url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '';
-
-  if (kind === 'report') {
-    const log = reportLog_(), none = all.filter(x => !x.finalized && !reportInfo_(x.no, log).sends);
-    if (s.reportRemindTo === 'students') return none.map(x => ({ x: x, to: [normEmail_(x.email), normEmail_(x.email2)].filter(validEmail_)[0] })).filter(o => o.to).map(o => ({   // one address each, to save the daily limit
-      to: o.to, replyTo: o.x.exEmail, name: o.x.first + ' ' + o.x.last, subject: 'Reminder: send your summer training report by ' + short,
-      body: 'Dear ' + (o.x.first || 'student') + ',\n\nThis is a reminder to send your summer training report (PDF) ' + dueTxt + ', so that your examiner can check the format and any missing document. No report has been sent from your student page yet.\n\n' +
-            (url ? 'Sign in with your student number (' + o.x.no + ') and send it from your page: ' + url + '\n\n' : '') + (s.reportNote ? s.reportNote + '\n\n' : '') +
-            'Your examiner: ' + o.x.examiner + ' (' + o.x.exEmail + '). You can reply to this e-mail to write to your examiner.\n' }));
-    const by = group(none, own);
-    return Object.keys(by).map(e => ({ to: e, name: nameBy[e] || 'examiner', subject: 'Reminder: student reports due ' + short,
-      body: 'Dear ' + (nameBy[e] || 'examiner') + ',\n\nStudents must send their summer training report, to be checked for format and for any missing document, ' + dueTxt + '.\n\n' +
-            block('Your students who have not sent a report from their page yet: ' + by[e].length, by[e]) + 'Please remind them. You can copy their addresses from the box "E-mail addresses of my students" on your page.\n\n' + signIn }));
-  }
 
   const inc = kind === 'inc', scope = all.filter(x => !inc || x.hadI);   // the I date also counts for students who had grade I and whose S or U is not confirmed yet
   const by = group(scope.filter(x => !x.openI && !x.incU && !x.finalized), own), incs = group(scope.filter(x => x.openI), own);
@@ -1007,14 +990,14 @@ function buildReminders_(s, kind, ms, all) {
 }
 
 function sendReminders_(s, kind, ms, who) {
-  const list = buildReminders_(s, kind, ms, allStudents_()), keep = kind === 'report' && s.reportRemindTo === 'students' ? MAIL_RESERVE : 0;
+  const list = buildReminders_(s, kind, ms, allStudents_());
   let sent = 0, failed = 0, skipped = 0;
   const names = [];
   list.forEach(m => {
     let quota = 100;
     try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
-    if (quota <= keep) { skipped++; return; }   // student reminders never use up the e-mails kept for sign-in codes
-    try { MailApp.sendEmail(Object.assign({ to: m.to, subject: m.subject, body: m.body, name: 'Summer training system' }, m.replyTo ? { replyTo: m.replyTo } : {})); sent++; names.push(m.name); }
+    if (quota <= 0) { skipped++; return; }
+    try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, name: 'Summer training system' }); sent++; names.push(m.name); }
     catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + m.to + ': ' + (err.message || err)); }
   });
   audit_(who, 'REMINDER', '', JSON.stringify({ deadline: kind, sent: sent, failed: failed, dailyLimit: skipped, total: list.length }));
@@ -1026,7 +1009,7 @@ function reminderPreview_(s, all) {
   const d = nextDeadline_(s);
   if (!d) return { none: true };
   const list = buildReminders_(s, d.kind, d.ms, all);
-  return { kind: d.kind, date: dueText_(d.ms), to: d.kind === 'report' ? s.reportRemindTo : 'examiners', count: list.length, subject: list.length ? list[0].subject : '', body: list.length ? list[0].body : '' };
+  return { kind: d.kind, date: dueText_(d.ms), count: list.length, subject: list.length ? list[0].subject : '', body: list.length ? list[0].body : '' };
 }
 /** Admin button: send the reminder of the next deadline right now. */
 function adminSendReminders(t) {
@@ -1329,7 +1312,7 @@ function adminArchiveRound(t, o, dryRun) {
     wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
     const p = PropertiesService.getScriptProperties();
     p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', incToUDate: '', reportDue: '', contactDue: '', open: true })));   // the dates are set again for the new round; the reminder choices stay
-    p.deleteProperty('LAST_REMINDER'); p.deleteProperty('LAST_INC_REMINDER'); p.deleteProperty('LAST_REPORT_REMINDER');
+    p.deleteProperty('LAST_REMINDER'); p.deleteProperty('LAST_INC_REMINDER');
     try { ensureReminderTrigger_(false); ensureIncTrigger_(false); } catch (e) {}
     audit_('admin', 'ARCHIVE_ROUND', '', JSON.stringify({ archived: name, url: ss.getUrl(), students: res.students, newRound: newRound }));
     res.done = true; res.url = ss.getUrl();
