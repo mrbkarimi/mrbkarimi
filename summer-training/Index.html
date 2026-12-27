@@ -393,7 +393,7 @@ function card(s){
      '<div class="wide simbox"><div class="simrow"><label><span>Similarity/AI contents (%) <i class="req">*</i></span><input type="number" step="0.01" min="0" max="100" data-f="sim"'+dis+'></label>'+
      '<label><span>Your decision <i class="req">*</i></span><select data-f="simDec"'+dis+'><option value="">Choose...</option><option value="ACCEPT">Acceptable</option>'+
        '<option value="CORRECT"'+(D.incOn||s.incomplete?'':' disabled')+'>Report must be corrected (grade I)'+(D.incOn||s.incomplete?'':' - grade I is switched off')+'</option></select></label></div>'+
-     '<p class="mut">Enter the percentage from Turnitin, and write in the reason whether it is the similarity or the AI percentage. There is no fixed limit: use your academic judgment. The number does not change the marks. Choose "Report must be corrected" only if the problem is still there when you grade. The jury sees your decision and reason.</p>'+
+     '<p class="mut">Enter the percentage based on your academic judgment. The number does not change the marks. Choose "Report must be corrected" only if the problem is still there when you grade. The jury sees your decision and reason.</p>'+
      '<label><span>Reason for your decision <i class="req">*</i></span><textarea data-f="simWhy" maxlength="500" style="min-height:60px"'+dis+'></textarea></label><div class="simhint" hidden></div></div>'+
      '<div class="sep">Submitted documents</div>'+
      yn('appL','Application L.')+yn('accL','Acceptance L.')+yn('report','Report')+yn('logbook','Logbook')+
