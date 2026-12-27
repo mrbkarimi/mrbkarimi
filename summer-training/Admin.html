@@ -150,7 +150,7 @@
     <div id="p_rd" hidden>
       <div class="card">
         <h2>Archive this round and start a new one</h2>
-        <p class="hint">Copies everything of the current round (students, grades, signed forms, log) into its own Google Sheet in your Drive and keeps it in the list below, so you can open it any time. Then the live list is <b>emptied</b> and the new round starts: import its list on the Import tab. The due date is cleared, and the page title and round name are updated.</p>
+        <p class="hint">Copies everything of the current round (students, grades, signed forms, log) into its own Google Sheet in your Drive and keeps it in the list below, so you can open it any time. Then the live list is <b>emptied</b> and the new round starts: import its list on the Import tab. The due date and the I-to-U date are cleared, and the page title and round name are updated. Set both dates again in Settings: the automatic reminders then follow the new dates.</p>
         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
           <div><label class="f">Round being archived</label><input id="r_name" type="text" maxlength="60"></div>
           <div><label class="f">Name of the NEW round</label><input id="r_new" type="text" maxlength="60" placeholder="for example Spring 26-27" oninput="suggestTitle()"></div>
@@ -192,7 +192,9 @@
       <label class="f">Last day for students to contact their examiner (<span id="tz2"></span> time) &mdash; optional, shown on the student page</label><input id="s_cdue" type="datetime-local">
       <div class="chk"><input id="s_rep" type="checkbox"><span>Students can send their report (PDF, up to 10 MB, 3 sends) from their page. It is e-mailed only to their own examiner, who can reply with comments. Nothing is stored except a log in the "Reports" tab of the database Sheet.</span></div>
       <label class="f">Note shown to students above the report box, and added to the report e-mails (for example: this upload is only a check of format and content; the final submission is made at the interview). Leave empty for none.</label><textarea id="s_rnote" maxlength="500" style="font-family:inherit"></textarea>
-      <label class="f">Date when every grade <b>I</b> is changed to <b>U</b> automatically (<span id="tz4"></span> time) &mdash; optional, shown to examiners. Leave empty for no automatic change. Set it to 00:00 of the day you want (for example 17 January 2027, 00:00): the change runs around 09:00 that day and also whenever the examiner page or this admin page is opened after it.</label><input id="s_itou" type="datetime-local">
+      <label class="f">Date when every grade <b>I</b> is changed to <b>U</b> automatically (<span id="tz4"></span> time) &mdash; optional, shown to examiners. Leave empty for no automatic change. Set it to 00:00 of the day you want (for example 17 January 2027, 00:00): the change runs around 09:00 that day and also whenever the examiner page or this admin page is opened after it.</label><input id="s_itou" type="datetime-local" oninput="incDaysInfo()">
+      <label class="f">Automatic grade <b>I</b> reminder: how many days before the date above? Separate with commas, for example <b>7, 2</b>. It goes only to examiners who still have students with grade I. Leave empty for no reminder.</label><input id="s_irem" type="text" maxlength="40" oninput="incDaysInfo()">
+      <div class="hint" id="incInfo"></div>
       <label class="f">Last day for students to send the report (<span id="tz3"></span> time) &mdash; optional</label><input id="s_rdue" type="datetime-local">
       <div class="chk"><input id="s_msg" type="checkbox"><span>Examiners can write <b>messages to their students</b> (shown on the student page, up to 1000 characters and 30 messages per student; the student sees who wrote it and the examiner sees whether it was read).</span></div>
       <div class="chk"><input id="s_msgm" type="checkbox"><span>Also e-mail each message to the student (to both the E-mail and the Second e-mail; the student's reply goes to the examiner). Each message uses 1 to 2 e-mails of the daily Gmail limit.</span></div>
@@ -255,6 +257,14 @@ function load(){
     .withFailureHandler(e=>{ guard(null,'rmmsg')(e); }).adminOverview(T);
 }
 
+/* shows on which days the grade I reminder will go out, as the admin types */
+function incDaysInfo(){
+  const d=$('s_itou').value.slice(0,10), p=$('s_irem').value.split(/[\s,;]+/).filter(String), i=$('incInfo');
+  if(!p.length){ i.textContent='No grade I reminder will be sent.'; return; }
+  if(!p.every(x=>/^\d{1,2}$/.test(x)&&Number(x)<=60)){ i.textContent='Not valid. Write whole numbers from 0 to 60, for example: 7, 2'; return; }
+  if(!d){ i.textContent='Set the date above first. The reminder days are then calculated from it.'; return; }
+  i.textContent='Reminder days, around 09:00: '+p.map(Number).filter((x,k,a)=>a.indexOf(x)===k).sort((a,b)=>b-a).map(n=>new Date(Date.parse(d+'T00:00:00Z')-n*86400000).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'})).join(', ')+'. Click Save settings to apply.';
+}
 function render(){
   const s=D.settings, done=D.students.filter(x=>x.complete).length, fin=D.students.filter(x=>x.finalized).length;
   $('links').innerHTML='&middot; <a href="'+esc(D.sheetUrl)+'" target="_blank">Open database Sheet (File &gt; Download for Excel)</a>';
@@ -266,7 +276,7 @@ function render(){
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
-  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_inc').checked=!!s.incompleteOption; $('s_apm').checked=s.approvalEmail!==false; $('s_nfh').checked=s.notFoundHint!==false; $('s_nft').value=s.notFoundText||''; $('s_msg').checked=s.messages!==false; $('s_msgm').checked=s.messageEmail!==false; $('s_rep').checked=s.reports!==false; $('s_itou').value=s.incToUDate||''; $('tz4').textContent=D.tz; $('s_rdue').value=s.reportDue||''; $('s_rnote').value=(s.reportNote==null?'':s.reportNote); $('s_remd').value=(s.rememberDays==null?30:s.rememberDays); $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
+  $('tz').textContent=D.tz; $('s_due').value=s.dueDate; $('s_lock').checked=s.lockAfterDue; $('s_rem').checked=s.reminders; $('s_stu').checked=s.studentAccess; $('s_jury').value=s.defaultJury||2; $('s_snote').value=s.studentNote||''; $('s_cdue').value=s.contactDue||''; $('s_abs').checked=!!s.absentOption; $('s_inc').checked=!!s.incompleteOption; $('s_apm').checked=s.approvalEmail!==false; $('s_nfh').checked=s.notFoundHint!==false; $('s_nft').value=s.notFoundText||''; $('s_msg').checked=s.messages!==false; $('s_msgm').checked=s.messageEmail!==false; $('s_rep').checked=s.reports!==false; $('s_itou').value=s.incToUDate||''; $('s_irem').value=s.incRemindDays==null?'7, 2':s.incRemindDays; incDaysInfo(); $('tz4').textContent=D.tz; $('s_rdue').value=s.reportDue||''; $('s_rnote').value=(s.reportNote==null?'':s.reportNote); $('s_remd').value=(s.rememberDays==null?30:s.rememberDays); $('tz3').textContent=D.tz; $('tz2').textContent=D.tz; $('s_foot').value=s.footer||''; $('s_round').value=s.round||''; $('curRound').textContent=D.round||'';
   $('remInfo').textContent = D.reminderScheduled ? 'Daily reminder is scheduled (runs around 09:00).' : (s.reminders&&s.dueDate ? 'Daily reminder is NOT scheduled yet - click Save settings (or run "setup" once in the Apps Script editor).' : 'No daily reminder scheduled.');
   renderStudents();
 }
@@ -383,11 +393,11 @@ function saveSettings(){
   $('bs').disabled=true;
   google.script.run.withSuccessHandler(r=>{ $('bs').disabled=false;
       let m='Saved.'; let ok=true;
-      if(r.settings.reminders&&r.settings.dueDate){ if(r.trigger.ok) m+=' Daily reminders are scheduled.'; else { ok=false; m+=' WARNING: the daily reminder could not be scheduled ('+r.trigger.msg+'). Run "setup" once in the Apps Script editor, approve the permissions, then save again.'; } }
+      if((r.settings.reminders&&r.settings.dueDate)||r.settings.incToUDate){ if(r.trigger.ok) m+=(r.settings.reminders&&r.settings.dueDate?' Daily reminders are scheduled.':'')+(r.settings.incToUDate&&r.settings.incRemindDays?' Grade I reminders are scheduled.':''); else { ok=false; m+=' WARNING: the automatic reminders could not be scheduled ('+r.trigger.msg+'). Run "setup" once in the Apps Script editor, approve the permissions, then save again.'; } }
       msg('smsg',m,ok); load(); })
     .withFailureHandler(guard($('bs'),'smsg'))
     .adminSaveSettings(T,{title:$('s_title').value,announcement:$('s_ann').value,open:$('s_open').checked,
-      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,incToUDate:$('s_itou').value,reportNote:$('s_rnote').value,absentOption:$('s_abs').checked,incompleteOption:$('s_inc').checked,rememberDays:$('s_remd').value,messages:$('s_msg').checked,messageEmail:$('s_msgm').checked,approvalEmail:$('s_apm').checked,notFoundHint:$('s_nfh').checked,notFoundText:$('s_nft').value});
+      dueDate:$('s_due').value,lockAfterDue:$('s_lock').checked,reminders:$('s_rem').checked,studentAccess:$('s_stu').checked,footer:$('s_foot').value,round:$('s_round').value,defaultJury:$('s_jury').value,studentNote:$('s_snote').value,contactDue:$('s_cdue').value,reports:$('s_rep').checked,reportDue:$('s_rdue').value,incToUDate:$('s_itou').value,incRemindDays:$('s_irem').value,reportNote:$('s_rnote').value,absentOption:$('s_abs').checked,incompleteOption:$('s_inc').checked,rememberDays:$('s_remd').value,messages:$('s_msg').checked,messageEmail:$('s_msgm').checked,approvalEmail:$('s_apm').checked,notFoundHint:$('s_nfh').checked,notFoundText:$('s_nft').value});
 }
 function resetLimit(){
   const v=$('s_rl').value.trim(), b=$('brl'); if(!v) return msg('smsg','Type an e-mail address or a student number first.');
@@ -447,7 +457,7 @@ function archiveCheck(){
   google.script.run.withSuccessHandler(r=>{ b.disabled=false; msg('rmsgA','');
       const box=$('rpv'); box.hidden=false; box.className='box warnbox';
       box.innerHTML='Round <b>'+esc(r.name)+'</b> will be saved as its own Sheet: <b>'+r.students+'</b> students, '+r.complete+' complete, '+r.finalized+' finalized (signed), '+r.archivedForms+' archived signed form(s).<br>'+
-        'Then the live list is emptied and the new round <b>'+esc(r.newRound)+'</b> starts with the page title <b>'+esc(r.newTitle)+'</b>. The due date is cleared and the daily reminder is switched off until you set a new due date.';
+        'Then the live list is emptied and the new round <b>'+esc(r.newRound)+'</b> starts with the page title <b>'+esc(r.newTitle)+'</b>. The due date and the I-to-U date are cleared, and the automatic reminders stop until you set the new dates.';
       $('rokrow').hidden=false; $('rb2').disabled=false; })
     .withFailureHandler(guard(b,'rmsgA')).adminArchiveRound(T,archiveArgs(),true);
 }
@@ -456,7 +466,7 @@ function archiveGo(){
   const b=$('rb2'); b.disabled=true; msg('rmsgA','Archiving... this can take a few seconds.',true);
   google.script.run.withSuccessHandler(r=>{
       archiveReset(); ['r_new','r_title'].forEach(i=>{ $(i).value=''; delete $(i).dataset.edited; }); delete $('r_name').dataset.touched;
-      $('rmsgA').className='msg ok'; $('rmsgA').innerHTML='Done. Round <b>'+esc(r.name)+'</b> is archived (<a href="'+esc(r.url)+'" target="_blank">open its Sheet</a>). The new round <b>'+esc(r.newRound)+'</b> has started: import its student list on the Import tab and set the due date in Settings.';
+      $('rmsgA').className='msg ok'; $('rmsgA').innerHTML='Done. Round <b>'+esc(r.name)+'</b> is archived (<a href="'+esc(r.url)+'" target="_blank">open its Sheet</a>). The new round <b>'+esc(r.newRound)+'</b> has started: import its student list on the Import tab, and set the due date and the I-to-U date in Settings (the automatic reminders follow them).';
       load(); })
     .withFailureHandler(e=>{ b.disabled=false; guard(b,'rmsgA')(e); }).adminArchiveRound(T,archiveArgs(),false);
 }

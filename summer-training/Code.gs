@@ -21,6 +21,7 @@ const DEFAULTS = {
   incompleteOption: false, // examiners may give a student the grade I (incomplete; reason required); the admin switches this on/off
   reportDue: '',         // optional: last day/time for students to send the report ('yyyy-MM-ddTHH:mm')
   incToUDate: '',        // optional: from this moment every grade I (incomplete) is changed to U automatically ('yyyy-MM-ddTHH:mm'; empty = never)
+  incRemindDays: '7, 2', // automatic grade I reminder: how many days before the I-to-U date it is sent (e.g. '7, 2'; empty = none)
   reportNote: 'Please note: this upload is only to check the format, content and other details of your report. It is NOT the final submission. The final submission will be made during the interview.',   // shown to students above the report box, and added to the report e-mails (empty = none)
   rememberDays: 30,      // 'Remember this computer' on the code page: how many days (0 = switched off, max 90)
   messages: true,        // examiners can write a message to each of their students (shown on the student page)
@@ -846,6 +847,8 @@ function adminSaveSettings(t, o) {
   adm_(t);
   const due = norm_(o.dueDate), contactDue = norm_(o.contactDue), reportDue = norm_(o.reportDue), incToU = norm_(o.incToUDate);
   if (incToU && !validDue_(incToU)) throw new Error('The date for changing grade I to U is not valid.');
+  const incDays = o.incRemindDays === undefined ? remindDays_(DEFAULTS.incRemindDays) : remindDays_(o.incRemindDays);
+  if (!incDays) throw new Error('The days for the grade I reminder are not valid. Write whole numbers from 0 to 60 separated by commas, for example: 7, 2');
   if (due && !validDue_(due)) throw new Error('The due date is not valid.');
   if (reportDue && !validDue_(reportDue)) throw new Error('The last day to send the report is not valid.');
   if (contactDue && !validDue_(contactDue)) throw new Error('The date for students to contact their examiner is not valid.');
@@ -854,7 +857,7 @@ function adminSaveSettings(t, o) {
               studentAccess: !!o.studentAccess, footer: norm_(o.footer).slice(0, 200),
               round: norm_(o.round).slice(0, 60) || DEFAULTS.round,
               defaultJury: (Number(o.defaultJury) >= 1 && Number(o.defaultJury) <= 5) ? Math.floor(Number(o.defaultJury)) : DEFAULTS.defaultJury,
-              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, incToUDate: incToU, reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
+              studentNote: norm_(o.studentNote).slice(0, 1000), contactDue: contactDue, reports: !!o.reports, reportDue: reportDue, incToUDate: incToU, incRemindDays: incDays.join(', '), reportNote: norm_(o.reportNote).slice(0, 500), absentOption: !!o.absentOption, incompleteOption: !!o.incompleteOption,
               rememberDays: (Number(o.rememberDays) >= 0 && Number(o.rememberDays) <= 90) ? Math.floor(Number(o.rememberDays)) : DEFAULTS.rememberDays,
               messages: !!o.messages, messageEmail: !!o.messageEmail,
               approvalEmail: o.approvalEmail !== false, notFoundHint: o.notFoundHint !== false, notFoundText: (norm_(o.notFoundText) || DEFAULTS.notFoundText).slice(0, 800) };
@@ -903,8 +906,25 @@ function applyIncToU_() {
     return list.length;
   } finally { lock.releaseLock(); }
 }
-/** Daily trigger. */
-function dailyIncToU() { return { changed: applyIncToU_() }; }
+/** Daily trigger (exists while an I-to-U date is set): changes I to U after the date, and before it sends the grade I reminders. */
+function dailyIncToU() { const n = applyIncToU_(); return { changed: n, reminders: incReminders_() }; }
+
+/** '7, 2' -> [7, 2]: whole numbers from 0 to 60, largest first, no doubles. Returns null if the text is not valid. */
+function remindDays_(raw) {
+  const parts = norm_(raw).split(/[\s,;]+/).filter(String);
+  if (parts.length > 10 || !parts.every(x => /^\d{1,2}$/.test(x) && Number(x) <= 60)) return null;
+  return parts.map(Number).filter((x, i, a) => a.indexOf(x) === i).sort((a, b) => b - a);
+}
+/** Automatic grade I reminder, on the chosen days before the I-to-U date, only to examiners who still have students with grade I. */
+function incReminders_() {
+  const s = getSettings_(), at = localMs_(s.incToUDate), now = Date.now();
+  if (at === null || now >= at || !s.open) return { sent: 0, why: 'no I-to-U date, date passed or grade entry closed' };
+  if ((remindDays_(s.incRemindDays) || []).indexOf(dayDiff_(at, now)) < 0) return { sent: 0, why: 'not a reminder day' };
+  const today = Utilities.formatDate(new Date(now), Session.getScriptTimeZone(), 'yyyy-MM-dd'), p = PropertiesService.getScriptProperties();
+  if (p.getProperty('LAST_INC_REMINDER') === today) return { sent: 0, why: 'already sent today' };
+  p.setProperty('LAST_INC_REMINDER', today);
+  return sendReminders_(s, dueMs_(s), 'auto-I');
+}
 
 /** The dates shown to examiners (only the ones the admin has set), in the order of the process. */
 function importantDates_(s) {
@@ -948,8 +968,9 @@ function sendReminders_(s, due, who) {
     else if (!x.finalized && !x.incU) (by[x.exEmail] = by[x.exEmail] || []).push(x);
     if (x.waiting) x.invited.forEach(e => { if (!x.approvals.some(a => a.e === e)) (waitFor[e] = waitFor[e] || []).push(x); });
   });
+  if (who === 'auto-I') [by, waitFor].forEach(m => Object.keys(m).forEach(k => { delete m[k]; }));   // this one is only about grade I
   const targets = {}; Object.keys(by).forEach(k => { targets[k] = 1; }); Object.keys(waitFor).forEach(k => { targets[k] = 1; });
-  if (who === 'admin') Object.keys(incs).forEach(k => { targets[k] = 1; });   // the button also reaches examiners who only have grade I students left
+  if (who !== 'auto') Object.keys(incs).forEach(k => { targets[k] = 1; });   // the button also reaches examiners who only have grade I students left
   const line = x => ' - ' + x.no + '  ' + x.first + ' ' + x.last;
   let sent = 0, failed = 0;
   const names = [];
@@ -963,7 +984,7 @@ function sendReminders_(s, due, who) {
       (gi.length ? 'Your students with grade I (incomplete): ' + gi.length + '\n' + gi.slice(0, 80).map(line).join('\n') + '\n' +
         'When a student has finished, untick "Grade I", fill in the evaluation form to get S or U, and send it for jury approval' + (iu === null ? '.' : ' no later than ' + dueText_(iu) + '. After that, a remaining grade I is changed to U automatically.') + '\n\n' : '') +
       (url ? 'Sign in here: ' + url + '\n(you will receive a one-time code by e-mail)\n\n' : '') +
-      (onlyI ? '' : 'For each of your students: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n');
+      (onlyI ? '' : 'For each student with grade S or U: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n');
     try { MailApp.sendEmail(email, onlyI ? 'Reminder: summer training students with grade I' : 'Reminder: summer training grades due ' + (due === null ? 'soon' : Utilities.formatDate(new Date(due), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')), body); sent++; names.push(nm); }
     catch (err) { failed++; audit_('system', 'MAIL_FAILED', '', 'reminder to ' + email + ': ' + (err.message || err)); }
   });
@@ -1270,9 +1291,9 @@ function adminArchiveRound(t, o, dryRun) {
     const wipe = (sheet, cols) => { const n = sheet.getLastRow(); if (n > 1) sheet.getRange(2, 1, n - 1, cols).clearContent(); };
     wipe(sheet_('Students'), NCOLS); wipe(sheet_('Archived forms'), ARCHIVE_HEADERS().length); wipe(sheet_('Audit'), 5); wipe(sheet_('Reports'), REPORT_HEADERS.length); wipe(sheet_('Messages'), MSG_HEADERS.length);
     const p = PropertiesService.getScriptProperties();
-    p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', open: true })));
-    p.deleteProperty('LAST_REMINDER');
-    try { ensureReminderTrigger_(false); } catch (e) {}
+    p.setProperty('SETTINGS', JSON.stringify(Object.assign({}, cur, { round: newRound, title: newTitle, dueDate: '', incToUDate: '', open: true })));   // both deadlines are set again for the new round; the reminder choices stay
+    p.deleteProperty('LAST_REMINDER'); p.deleteProperty('LAST_INC_REMINDER');
+    try { ensureReminderTrigger_(false); ensureIncTrigger_(false); } catch (e) {}
     audit_('admin', 'ARCHIVE_ROUND', '', JSON.stringify({ archived: name, url: ss.getUrl(), students: res.students, newRound: newRound }));
     res.done = true; res.url = ss.getUrl();
     return res;
