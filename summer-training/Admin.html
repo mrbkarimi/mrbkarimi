@@ -24,6 +24,7 @@
   .msg.busy{color:var(--ink);font-weight:600}
   table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
   th{background:#f0f3fb;position:sticky;top:0} td.wrap,th.wrap{white-space:normal;min-width:180px}
+  #stRows tr{cursor:pointer} #stRows tr:hover td{background:#f3f7ff} #stRows tr.sel td{background:#ffe9a8;border-bottom-color:#e0b94a} #stRows tr.sel td:first-child{box-shadow:inset 4px 0 0 var(--pri)}
   .tw{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
   .chk{display:flex;gap:8px;align-items:center;margin:12px 0} .chk input{width:18px;height:18px}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px} .stat{background:#f7f9ff;border-radius:10px;padding:10px}
@@ -354,9 +355,18 @@ function renderStudents(){
   const rows=D.students.filter(s=>(!ex||s.exEmail===ex)&&(st==='all'||(st==='done'&&s.complete)||(st==='todo'&&!s.complete))&&
     (s.no+' '+s.first+' '+s.last+' '+s.email+' '+s.email2).toLowerCase().indexOf(q)>=0)
     .sort((x,y)=>((eo[x.exEmail]??9999)-(eo[y.exEmail]??9999))||String(x.no).localeCompare(String(y.no),undefined,{numeric:true}));
-  $('stRows').innerHTML=rows.map(s=>'<tr><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+(s.absent?' (absent)':'')+(s.incU?' (was I, changed automatically)':s.incomplete?' (incomplete)':'')+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.msgN?esc(s.msgN)+(s.msgUnread?' ('+esc(s.msgUnread)+' unread)':''):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:s.openI?'not needed (I)':'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
+  $('stRows').innerHTML=rows.map(s=>'<tr data-row="'+esc(s.no)+'"'+(s.no===SEL?' class="sel"':'')+'><td>'+esc(s.examiner)+'</td><td>'+esc(s.no)+'</td><td>'+esc(s.first)+'</td><td>'+esc(s.last)+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.email2)+'</td><td>'+esc(s.mark1)+'</td><td>'+esc(s.mark2)+'</td><td><b>'+esc(s.total)+'</b></td><td>'+esc(s.grade)+(s.absent?' (absent)':'')+(s.incU?' (was I, changed automatically)':s.incomplete?' (incomplete)':'')+'</td><td>'+esc(s.sim)+'</td><td>'+esc(s.appL)+'</td><td>'+esc(s.accL)+'</td><td>'+esc(s.report)+'</td><td>'+esc(s.logbook)+'</td><td class="wrap">'+esc(s.notes)+'</td><td>'+esc(s.updated)+'</td><td>'+(s.repN?esc(s.repN)+'x, last '+esc(s.repAt):'-')+'</td><td>'+(s.msgN?esc(s.msgN)+(s.msgUnread?' ('+esc(s.msgUnread)+' unread)':''):'-')+'</td><td>'+(s.finalized?esc(s.finalizedAt)+' ('+s.approvals.length+'/'+s.juryNeed+')':(s.waiting?'waiting '+s.approvals.length+'/'+s.juryNeed:s.openI?'not needed (I)':'-'))+'</td><td style="white-space:nowrap">'+(s.finalized?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="viewForm(this)">Form</button> ':'')+((s.finalized||s.waiting)?'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="reopenStudent(this)">'+(s.waiting?'Cancel request':'Reopen')+'</button> ':'')+'<button class="sec sm" data-no="'+esc(s.no)+'" onclick="editStudent(this)">Edit</button> <button class="danger sm" data-no="'+esc(s.no)+'" data-g="'+(s.updated?'1':'')+'" onclick="removeStudent(this)">Remove</button></td></tr>').join('')||'<tr><td colspan="20">No students.</td></tr>';
   $('cnt').textContent=rows.length+' of '+D.students.length+' students shown';
 }
+
+/* click a row to highlight it (click it again to remove the highlight); it stays while searching and after a refresh */
+let SEL='';
+$('stRows').addEventListener('click',e=>{
+  const tr=e.target.closest('tr[data-row]'); if(!tr) return;
+  const no=tr.dataset.row; keep=e.target.closest('button')||String(window.getSelection());   // a button or selected text never removes the highlight
+  SEL=(SEL===no&&!keep)?'':no;
+  $('stRows').querySelectorAll('tr').forEach(r=>r.classList.toggle('sel',!!SEL&&r.dataset.row===SEL));
+});
 
 /* ---------- add / remove one student ---------- */
 function fillExaminer(){ const v=$('a_exem').value.trim().toLowerCase(), e=D.examiners.find(x=>x.email===v); if(e) $('a_exname').value=e.name; }
