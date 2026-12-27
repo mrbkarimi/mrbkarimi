@@ -682,7 +682,7 @@ function saveStudent(t, noRaw, f) {
     simDec = pick_(f.simDec, [''].concat(Object.keys(SIM_DECISIONS)), 'Similarity decision');
     simWhy = norm_(f.simWhy);
     if (simWhy.length > 500) throw new Error('The reason for the similarity decision is too long (max 500 characters).');
-    if (simDec === 'CORRECT' && !incomplete) throw new Error('Not saved. "Report must be corrected" gives the grade I: tick "Grade I" too, or choose "Similarity acceptable".');
+    if (simDec === 'CORRECT' && !incomplete) throw new Error('Not saved. "Report must be corrected" gives the grade I: tick "Grade I" too, or choose "Acceptable".');
     if (simDec && simWhy && simWhy.length < 3) throw new Error('Not saved. Please write the reason for the similarity decision.');
   }
   if (incomplete) {

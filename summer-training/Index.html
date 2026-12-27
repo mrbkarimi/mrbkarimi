@@ -391,9 +391,9 @@ function card(s){
    '<div class="result"><span>Total = Mark 1 + Mark 2 = <b data-total>-</b></span><span>Grade: <b data-grade>-</b></span><span class="mut">S if the total is 50 or more, otherwise U</span></div>'+
    '<div class="grid">'+
      '<div class="wide simbox"><div class="simrow"><label><span>Similarity (%) <i class="req">*</i></span><input type="number" step="0.01" min="0" max="100" data-f="sim"'+dis+'></label>'+
-     '<label><span>Your decision <i class="req">*</i></span><select data-f="simDec"'+dis+'><option value="">Choose...</option><option value="ACCEPT">Similarity acceptable</option>'+
+     '<label><span>Your decision <i class="req">*</i></span><select data-f="simDec"'+dis+'><option value="">Choose...</option><option value="ACCEPT">Acceptable</option>'+
        '<option value="CORRECT"'+(D.incOn||s.incomplete?'':' disabled')+'>Report must be corrected (grade I)'+(D.incOn||s.incomplete?'':' - grade I is switched off')+'</option></select></label></div>'+
-     '<p class="mut">There is no fixed limit and the number does not change the marks. Check what the matches are (references, standard texts, company documents or copied text), then decide. The jury sees your decision and reason.</p>'+
+     '<p class="mut">There is no fixed limit: use your academic judgment. The number does not change the marks. Check what the matches are (references, standard texts, company documents or copied text). If the report seems to have too much AI-generated content, consider it here too and write the AI percentage in the reason. Choose "Report must be corrected" only if the problem is still there when you grade. The jury sees your decision and reason.</p>'+
      '<label><span>Reason for your decision <i class="req">*</i></span><textarea data-f="simWhy" maxlength="500" style="min-height:60px"'+dis+'></textarea></label><div class="simhint" hidden></div></div>'+
      '<div class="sep">Submitted documents</div>'+
      yn('appL','Application L.')+yn('accL','Acceptance L.')+yn('report','Report')+yn('logbook','Logbook')+
