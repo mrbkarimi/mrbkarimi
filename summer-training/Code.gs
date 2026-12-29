@@ -678,7 +678,11 @@ function saveStudent(t, noRaw, f) {
   const notes = norm_(f.notes);
   if (notes.length > 1000) throw new Error('Notes are too long (max 1000 characters).');
   let rt = {}, c, sim = '', simDec = '', simWhy = '', appL = '', accL = '', report = '', logbook = '';
-  if (!absent) {   // the examiner decides about the similarity: there is no limit, and it never changes the marks
+  if (!absent) {
+    const yn = ['', 'YES', 'NO'];   // with grade I the documents are optional: what has arrived so far is saved
+    appL = pick_(f.appL, yn, 'Application L.'); accL = pick_(f.accL, yn, 'Acceptance L.');
+    report = pick_(f.report, yn, 'Report'); logbook = pick_(f.logbook, yn, 'Logbook');
+    // the examiner decides about the similarity: there is no limit, and it never changes the marks
     sim = num_(f.sim, 'Similarity/AI contents', 0, 100);
     simDec = pick_(f.simDec, [''].concat(Object.keys(SIM_DECISIONS)), 'Your decision (similarity/AI)');
     simWhy = norm_(f.simWhy);
@@ -706,9 +710,6 @@ function saveStudent(t, noRaw, f) {
       if (!(n === 1 || n === 2 || n === 3 || n === 4 || n === 5)) throw new Error('Item ' + x.label + ' must be rated 1, 2, 3, 4 or 5.');
       rt[x.k] = n;
     });
-    const yn = ['', 'YES', 'NO'];
-    appL = pick_(f.appL, yn, 'Application L.'); accL = pick_(f.accL, yn, 'Acceptance L.');
-    report = pick_(f.report, yn, 'Report'); logbook = pick_(f.logbook, yn, 'Logbook');
     // everything except Notes must be filled in, otherwise NOTHING is saved
     const v = { sim: sim, simDec: simDec, simWhy: simWhy, appL: appL, accL: accL, report: report, logbook: logbook };
     const missing = (gaps.length ? ['evaluation form item' + (gaps.length > 1 ? 's ' : ' ') + gaps.join(', ')] : [])
@@ -747,7 +748,7 @@ function saveStudent(t, noRaw, f) {
     if (incomplete) sh.getRange(row, C.HADI, 1, 1).setValue('YES');
     sh.getRange(row, C.UPDATED, 1, 2).setValues([[new Date(), email]]);
     sh.getRange(row, C.R1, 1, RATINGS.length).setValues([RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k])]);
-    audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, sim: sim, simDecision: simDec || undefined, simReason: simWhy.slice(0, 200) || undefined, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
+    audit_(email, incomplete ? 'SAVE_INCOMPLETE' : absent ? 'SAVE_ABSENT' : 'SAVE', no, JSON.stringify({ absent: absent, incomplete: incomplete, ratings: RATINGS.map(x => (absent || incomplete) ? '' : rt[x.k]).join(''), m1: c.mark1, m2: c.mark2, total: c.total, grade: c.grade, docs: [appL, accL, report, logbook].join('/'), sim: sim, simDecision: simDec || undefined, simReason: simWhy.slice(0, 200) || undefined, reason: (absent || incomplete) ? notes.slice(0, 200) : undefined }));
     return pubForm_(rowToStudent_(sh.getRange(row, 1, 1, SHEET_COLS).getValues()[0], row), nameMap_(allStudents_()));
   } finally { lock.releaseLock(); }
 }

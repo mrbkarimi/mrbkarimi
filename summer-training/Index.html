@@ -92,7 +92,8 @@
   .simbox{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px} .simrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;margin-bottom:8px}
   .simbox .mut{font-size:.82rem;margin:0 0 8px} .simhint{font-size:.85rem;font-weight:600;color:#8a4b00;margin-top:6px}
   details.simwait .simbox{opacity:.35;pointer-events:none}
-  details.isabs .rates,details.isabs .result,details.isabs .grid>label:not(.wide),details.isabs .grid>.sep{opacity:.35;pointer-events:none}
+  details.isabs .rates,details.isabs .result,details.isabsent .grid>.doc,details.isabsent .grid>.sep{opacity:.35;pointer-events:none}
+  details.isinc .doc .req{display:none} .docopt{display:none;font-weight:500;text-transform:none;letter-spacing:0} details.isinc .docopt{display:inline}
   .result{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:10px 14px;background:#f1f4fb;border-radius:10px;font-weight:600}
   .result b{font-size:1.15rem} .gS{color:var(--ok)} .gU{color:var(--err)} .gI{color:#9a6200}
   @media(max-width:620px){.rhead,.rrow{grid-template-columns:1fr repeat(5,36px)}}
@@ -371,7 +372,7 @@ function rrow(s,x,dis){
 }
 function card(s){
   const dis = (D.open||s.late) ? '' : ' disabled';
-  const yn=(f,l)=>'<label><span>'+l+' <i class="req">*</i></span><select data-f="'+f+'"'+dis+'>'+opts(YN,'')+'</select></label>';
+  const yn=(f,l)=>'<label class="doc"><span>'+l+' <i class="req">*</i></span><select data-f="'+f+'"'+dis+'>'+opts(YN,'')+'</select></label>';
   const g1=D.items.filter(x=>x.g===1), g2=D.items.filter(x=>x.g===2);
   return '<details class="stu" data-no="'+esc(s.no)+'" data-q="'+esc((s.no+' '+s.first+' '+s.last).toLowerCase())+'">'+
    '<summary><span class="no">'+esc(s.no)+'</span><span class="nm">'+esc(s.first+' '+s.last)+'</span><span class="sm"></span><span class="pchip" hidden>Confirmed before</span><span class="chip"></span></summary>'+
@@ -395,7 +396,7 @@ function card(s){
        '<option value="CORRECT"'+(D.incOn||s.incomplete?'':' disabled')+'>Report must be corrected (grade I)'+(D.incOn||s.incomplete?'':' - grade I is switched off')+'</option></select></label></div>'+
      '<p class="mut">Enter the percentage based on your academic judgment. This percentage does not affect the student\'s marks. Select &ldquo;Report must be corrected&rdquo; only if the issue remains unresolved at the time of grading. The jury will be able to see your decision and the reason provided.</p>'+
      '<label><span>Reason for your decision <i class="req">*</i></span><textarea data-f="simWhy" maxlength="500" style="min-height:60px"'+dis+'></textarea></label><div class="simhint" hidden></div></div>'+
-     '<div class="sep">Submitted documents</div>'+
+     '<div class="sep">Submitted documents <span class="docopt">(optional with grade I: choose YES for the documents you already have)</span></div>'+
      yn('appL','Application L.')+yn('accL','Acceptance L.')+yn('report','Report')+yn('logbook','Logbook')+
      '<label class="wide"><span class="notelab">Notes (optional)</span><textarea data-f="notes" maxlength="1000"'+dis+'></textarea></label>'+
    '</div>'+
@@ -496,7 +497,7 @@ function simReset(c){   // grade I was unticked: the corrected report needs a ne
   if(c.querySelector('[data-f=simDec]').value!=='CORRECT'||isInc(c)) return;
   ['sim','simDec','simWhy'].forEach(k=>{ c.querySelector('[data-f='+k+']').value=''; }); c.dataset.dec='';
 }
-function absUi(c){ const a=isAbs(c), i=isInc(c), cor=i&&c.querySelector('[data-f=simDec]').value==='CORRECT'; simUi(c); c.classList.toggle('simwait',a||(i&&!cor)); c.classList.toggle('isabs',a||i); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':(i&&!cor?'Reason why the grade is I (incomplete) and what is still missing <i class="req">*</i>':'Notes (optional)'); }
+function absUi(c){ const a=isAbs(c), i=isInc(c), cor=i&&c.querySelector('[data-f=simDec]').value==='CORRECT'; simUi(c); c.classList.toggle('simwait',a||(i&&!cor)); c.classList.toggle('isabsent',a); c.classList.toggle('isinc',i&&!a); c.classList.toggle('isabs',a||i); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':(i&&!cor?'Reason why the grade is I (incomplete) and what is still missing <i class="req">*</i>':'Notes (optional)'); }
 function recalc(c){
   const k=calc(ratings(c)), f=(v)=>v===null?'-':v;
   c.querySelector('[data-m1]').textContent=f(k.m1); c.querySelector('[data-m2]').textContent=f(k.m2);
