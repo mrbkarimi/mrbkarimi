@@ -91,7 +91,7 @@
   .absbox input{width:auto;margin-top:3px}
   .simbox{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px} .simrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;margin-bottom:8px}
   .simbox .mut{font-size:.82rem;margin:0 0 8px} .simhint{font-size:.85rem;font-weight:600;color:#8a4b00;margin-top:6px}
-  details.isabsent .simbox{opacity:.35;pointer-events:none}
+  details.simwait .simbox{opacity:.35;pointer-events:none}
   details.isabs .rates,details.isabs .result,details.isabs .grid>label:not(.wide),details.isabs .grid>.sep{opacity:.35;pointer-events:none}
   .result{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:10px 14px;background:#f1f4fb;border-radius:10px;font-weight:600}
   .result b{font-size:1.15rem} .gS{color:var(--ok)} .gU{color:var(--err)} .gI{color:#9a6200}
@@ -475,7 +475,10 @@ function el(no){ return document.querySelector('#list details[data-no="'+CSS.esc
 function ratings(c){ const o={}; D.items.forEach(x=>{ const r=c.querySelector('input[data-r="'+x.k+'"]:checked'); o[x.k]=r?r.value:''; }); return o; }
 function isAbs(c){ const a=c.querySelector('[data-a]'); return !!(a&&a.checked); }
 function isInc(c){ const a=c.querySelector('[data-i]'); return !!(a&&a.checked); }
-function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); o.absent=isAbs(c)?'YES':''; o.incomplete=isInc(c)?'YES':''; return o; }
+function vals(c){ const o=ratings(c); c.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.value); o.absent=isAbs(c)?'YES':''; o.incomplete=isInc(c)?'YES':'';
+  // ordinary grade I: the similarity box waits, like the documents. A finished entry is kept; an unfinished one never blocks saving.
+  if(o.incomplete&&o.simDec!=='CORRECT'&&!(o.sim!==''&&+o.sim>=0&&+o.sim<=100&&o.simDec&&o.simWhy.trim().length>=3)) o.sim=o.simDec=o.simWhy='';
+  return o; }
 function simUi(c){
   const s=c._s||{}, d=c.querySelector('[data-f=simDec]').value, h=c.querySelector('.simhint');
   const t = isAbs(c) ? '' : d==='CORRECT' ? (s.incU ? 'The report was not corrected in time, so the grade I was changed to U automatically.' : 'The student gets grade I until the report is corrected. When you have the corrected report, untick "Grade I" above, then enter the new percentage and your new decision.')
@@ -493,7 +496,7 @@ function simReset(c){   // grade I was unticked: the corrected report needs a ne
   if(c.querySelector('[data-f=simDec]').value!=='CORRECT'||isInc(c)) return;
   ['sim','simDec','simWhy'].forEach(k=>{ c.querySelector('[data-f='+k+']').value=''; }); c.dataset.dec='';
 }
-function absUi(c){ const a=isAbs(c), i=isInc(c), cor=i&&c.querySelector('[data-f=simDec]').value==='CORRECT'; simUi(c); c.classList.toggle('isabsent',a); c.classList.toggle('isabs',a||i); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':(i&&!cor?'Reason why the grade is I (incomplete) and what is still missing <i class="req">*</i>':'Notes (optional)'); }
+function absUi(c){ const a=isAbs(c), i=isInc(c), cor=i&&c.querySelector('[data-f=simDec]').value==='CORRECT'; simUi(c); c.classList.toggle('simwait',a||(i&&!cor)); c.classList.toggle('isabs',a||i); const n=c.querySelector('.notelab'); if(n) n.innerHTML=a?'Reason why the student did not attend <i class="req">*</i>':(i&&!cor?'Reason why the grade is I (incomplete) and what is still missing <i class="req">*</i>':'Notes (optional)'); }
 function recalc(c){
   const k=calc(ratings(c)), f=(v)=>v===null?'-':v;
   c.querySelector('[data-m1]').textContent=f(k.m1); c.querySelector('[data-m2]').textContent=f(k.m2);
