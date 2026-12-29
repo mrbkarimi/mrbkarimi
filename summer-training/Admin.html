@@ -23,7 +23,9 @@
   @keyframes spn{to{transform:rotate(360deg)}}
   .msg.busy{color:var(--ink);font-weight:600}
   table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
-  th{background:#f0f3fb;position:sticky;top:0} td.wrap,th.wrap{white-space:normal;min-width:180px}
+  th{background:#f0f3fb;position:sticky;top:0} td.wrap,th.wrap{white-space:normal;min-width:180px;max-width:320px;margin:0;padding:6px 8px}
+  /* a line between all columns; "separate" keeps the lines on the header while scrolling */
+  .tw table{border-collapse:separate;border-spacing:0} .tw th,.tw td{border-right:1px solid #c3cde2} .tw tr>:last-child{border-right:0}
   #stRows tr{cursor:pointer} #stRows tr:hover td{background:#f3f7ff} #stRows tr.sel td{background:#ffe9a8;border-bottom-color:#e0b94a} #stRows tr.sel td:first-child{box-shadow:inset 4px 0 0 var(--pri)}
   .tw{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
   .chk{display:flex;gap:8px;align-items:center;margin:12px 0} .chk input{width:18px;height:18px}
