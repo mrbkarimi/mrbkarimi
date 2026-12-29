@@ -111,6 +111,15 @@
           <div id="xmsg" class="msg"></div>
         </div>
         <div class="tw" style="margin-top:12px;max-height:260px"><table><thead><tr><th>Examiner</th><th>E-mail</th><th>Students</th><th>Complete</th><th>Approved</th><th>Progress (approved)</th><th>Approvals needed <span class="hint">(incl. the examiner)</span></th></tr></thead><tbody id="exRows"></tbody></table></div>
+        <h3 style="margin:18px 0 4px;font-size:1rem">Extra jury members</h3>
+        <p class="hint" style="margin:0 0 8px">For a colleague who has no students but was in the jury. After you add them, every examiner can choose them under "Send for jury approval". They sign in with this e-mail and see only the forms sent to them.</p>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:end">
+          <input id="j_name" type="text" maxlength="80" placeholder="Full name (as on the printed form)" aria-label="Name of the jury member">
+          <input id="j_em" type="text" placeholder="E-mail" aria-label="E-mail of the jury member">
+          <div><button id="bj" style="margin:0" onclick="addJury()">Add jury member</button></div>
+        </div>
+        <div id="jmsg" class="msg"></div>
+        <div class="tw" id="jBox" style="margin-top:8px;max-height:260px"><table><thead><tr><th>Jury member</th><th>E-mail</th><th>Waiting for approval</th><th>Approved</th><th></th></tr></thead><tbody id="jRows"></tbody></table></div>
       </div>
       <div class="card">
         <h2>All students</h2>
@@ -343,6 +352,8 @@ function render(){
   $('arRows').innerHTML=D.archived.map(x=>'<tr><td>'+esc(x.at)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.examiner)+'</td><td>'+esc(x.total)+'</td><td>'+esc(x.grade)+'</td><td>'+esc(x.finalizedAt)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.movedTo)+'</td></tr>').join('')||'<tr><td colspan="9">None.</td></tr>';
   $('rdRows').innerHTML=D.rounds.map(r=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.at)+'</td><td>'+esc(r.students)+'</td><td>'+esc(r.complete)+'</td><td>'+esc(r.finalized)+'</td><td>'+esc(r.archivedForms)+'</td><td style="white-space:nowrap"><button class="sec sm" data-id="'+esc(r.id)+'" onclick="viewRound(this)">View</button> <button class="sec sm" data-id="'+esc(r.id)+'" onclick="roundExcel(this)">Excel</button> <a href="'+esc(r.url)+'" target="_blank">Open Sheet</a></td></tr>').join('')||'<tr><td colspan="7">No archived rounds yet.</td></tr>';
   if(!$('r_name').dataset.touched) $('r_name').value=D.round||'';
+  { const x=D.extraJury||[]; $('jBox').hidden=!x.length;
+    $('jRows').innerHTML=x.map(j=>'<tr><td>'+esc(j.name)+(j.students?' <span class="hint">(now also has students)</span>':'')+'</td><td>'+esc(j.email)+'</td><td>'+j.waiting+'</td><td>'+j.approved+'</td><td><button class="danger sm" data-em="'+esc(j.email)+'" onclick="removeJury(this)">Remove</button></td></tr>').join(''); }
   $('exList').innerHTML=D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('fEx').innerHTML='<option value="">All examiners</option>'+D.examiners.map(e=>'<option value="'+esc(e.email)+'">'+esc(e.name)+'</option>').join('');
   $('s_title').value=s.title; $('s_ann').value=s.announcement; $('s_open').checked=s.open;
@@ -410,6 +421,18 @@ function addStudent(){
   google.script.run.withSuccessHandler(r=>{ b.disabled=false; msg('admsg','Student '+r.added+' added.',true);
       ['a_no','a_first','a_last','a_em','a_em2'].forEach(i=>$(i).value=''); load(); })
     .withFailureHandler(guard(b,'admsg')).adminAddStudent(T,formData());
+}
+function addJury(){
+  const b=$('bj'); b.disabled=true; busy('jmsg','Saving...');
+  google.script.run.withSuccessHandler(r=>{ b.disabled=false; $('j_name').value=''; $('j_em').value='';
+      msg('jmsg',r.renamed?'The name for '+r.email+' is now '+r.name+'.':r.name+' ('+r.email+') added. Examiners who have their page open must refresh it to see the new name.',true); load(); })
+    .withFailureHandler(guard(b,'jmsg')).adminAddJury(T,$('j_name').value,$('j_em').value);
+}
+function removeJury(b){
+  if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Sure?'; return; }
+  b.disabled=true;
+  google.script.run.withSuccessHandler(r=>{ msg('jmsg',r.name+' removed. Approvals already given stay valid.',true); load(); })
+    .withFailureHandler(guard(b,'jmsg')).adminRemoveJury(T,b.dataset.em);
 }
 function setJury(sel){
   sel.disabled=true;

@@ -91,6 +91,7 @@
   .absbox input{width:auto;margin-top:3px}
   .simbox{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px} .simrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;margin-bottom:8px}
   .simbox .mut{font-size:.82rem;margin:0 0 8px} .simhint{font-size:.85rem;font-weight:600;color:#8a4b00;margin-top:6px}
+  body.juror .own{display:none}
   details.simwait .simbox{opacity:.35;pointer-events:none}
   details.isabs .rates,details.isabs .result,details.isabsent .grid>.doc,details.isabsent .grid>.sep{opacity:.35;pointer-events:none}
   details.isinc .doc .req{display:none} .docopt{display:none;font-weight:500;text-transform:none;letter-spacing:0} details.isinc .docopt{display:inline}
@@ -170,19 +171,20 @@
         <div><b id="exName"></b><br><span class="mut" id="exEmail"></span></div>
         <button class="sec" style="margin:0" onclick="signOut()">Sign out</button>
       </div>
-      <div class="notice" style="margin:12px 0 0"><b>How it works:</b> for each student, tick one box (1 = Low ... 5 = High) in <b>every row</b> of the evaluation form. Mark 1, Mark 2, the total and the grade (S or U) are calculated for you, exactly as on the paper form. Then fill in the other fields marked <span class="req">*</span> and click Save. For the similarity/AI contents, choose your decision and write the reason. A student is saved only when everything except Notes is filled in. After saving, click <b>Send for jury approval</b> and choose the other jury member(s): the form is then locked and appears on their page under "Waiting for your approval". <b>When all the needed approvals are in, the form is confirmed and you can print it and sign it.</b><span id="incRule"></span></div>
-      <div class="mut" id="progTxt" style="margin-top:12px"></div>
-      <div class="bar"><i id="progBar" style="width:0"></i></div>
-      <div class="tools">
+      <div class="notice" id="jurNote" style="margin:12px 0 0" hidden></div>
+      <div class="notice own" style="margin:12px 0 0"><b>How it works:</b> for each student, tick one box (1 = Low ... 5 = High) in <b>every row</b> of the evaluation form. Mark 1, Mark 2, the total and the grade (S or U) are calculated for you, exactly as on the paper form. Then fill in the other fields marked <span class="req">*</span> and click Save. For the similarity/AI contents, choose your decision and write the reason. A student is saved only when everything except Notes is filled in. After saving, click <b>Send for jury approval</b> and choose the other jury member(s): the form is then locked and appears on their page under "Waiting for your approval". <b>When all the needed approvals are in, the form is confirmed and you can print it and sign it.</b><span id="incRule"></span></div>
+      <div class="mut own" id="progTxt" style="margin-top:12px"></div>
+      <div class="bar own"><i id="progBar" style="width:0"></i></div>
+      <div class="tools own">
         <input id="q" type="text" placeholder="Search by student number or name" oninput="applyFilter()">
         <select id="flt" onchange="applyFilter()"><option value="all">All students</option><option value="todo">Not complete</option><option value="ready">Complete, not sent</option><option value="wait">Waiting for approval</option><option value="fin">Approved</option><option value="inc">Grade I</option></select>
       </div>
-      <div class="saverow">
+      <div class="saverow own">
         <button id="bAll" onclick="saveAll()" style="margin:0" disabled>Save all unsaved</button>
         <span class="st" id="allSt"></span>
       </div>
     </div>
-    <details class="card" id="mailBox">
+    <details class="card own" id="mailBox">
       <summary><b>E-mail addresses of my students</b> <span class="mut" id="mailN"></span></summary>
       <p class="mut" style="margin:10px 0 8px">Copy the addresses and paste them into a new e-mail in your own mailbox. Paste them into <b>BCC</b>, so that students do not see each other's addresses. This page sends nothing.</p>
       <select id="mailWhich" onchange="mailList()" aria-label="Which addresses"><option value="both">Both columns: E-mail and Second e-mail</option><option value="1">Only E-mail</option><option value="2">Only Second e-mail</option></select>
@@ -460,6 +462,7 @@ function tick(){
 setInterval(tick,30000);
 function render(){
   SKEW=D.serverNow-Date.now();
+  document.body.classList.toggle('juror',!!D.juryOnly);
   $('exName').textContent=D.name; $('exEmail').textContent=D.email;
   $('incRule').innerHTML = D.incToUText ? '<br><br><b>Grade I (incomplete):</b> tick the grade I box, write the reason and click Save. The grade I is assigned directly, without jury approval. Later, untick the box and fill in the form as usual: it must be completed with the final grade (S or U) and confirmed by the jury no later than <b>'+esc(D.incToUText)+'</b>. After that, every remaining grade I is changed to U automatically.' : '';   // the date is the admin's I-to-U setting
   let a=''; if(D.announcement) a+='<div class="notice">'+esc(D.announcement)+'</div>';
@@ -624,8 +627,8 @@ function openSend(c){
   let x;
   if(need<=0) x='<div class="jline">No other jury member is needed for your forms (set by the administrator). Sending confirms the form.</div>';
   else {
-    x='<div class="jline"><b>Send for jury approval.</b> Your own approval counts as the first one. Choose '+need+' other jury member'+(need>1?'s':'')+' (examiners from the list):</div>';
-    for(let i=0;i<need;i++) x+='<select class="jsel"><option value="">Select an examiner</option>'+(D.others||[]).map(o=>'<option value="'+esc(o.email)+'">'+esc(o.name)+'</option>').join('')+'</select>';
+    x='<div class="jline"><b>Send for jury approval.</b> Your own approval counts as the first one. Choose '+need+' other jury member'+(need>1?'s':'')+' from the list:</div>';
+    for(let i=0;i<need;i++) x+='<select class="jsel"><option value="">Select a jury member</option>'+(D.others||[]).map(o=>'<option value="'+esc(o.email)+'">'+esc(o.name)+'</option>').join('')+'</select>';
   }
   x+='<div><button class="fgo" style="margin-top:10px">'+(need<=0?'Confirm now':'Send for approval')+'</button> <button class="sec fno" style="margin-top:10px">Cancel</button></div>';
   fb.innerHTML=x; fb.hidden=false;
@@ -656,6 +659,7 @@ function acard(s){
 }
 function renderApprovals(){
   const arr=D.toApprove||[], box=$('apprBox'); box.hidden=!arr.length;
+  $('jurNote').hidden=!D.juryOnly; $('jurNote').innerHTML='<b>You are a jury member.</b> '+(arr.length?'The forms below are waiting for your approval.':'No form is waiting for your approval now. When an examiner chooses you as a jury member, the form appears on this page.')+(D.okMsg?'<br><b style="color:var(--ok)">'+esc(D.okMsg)+'</b>':'');
   $('apprList').innerHTML=arr.map(acard).join('');
   arr.forEach(s=>{ const c=$('apprList').querySelector('details[data-no="'+CSS.escape(s.no)+'"]'); paint(c,s,''); });
 }
@@ -665,7 +669,7 @@ $('apprList').addEventListener('click', e=>{
   const c=e.target.closest('details.stu2'), st=c.querySelector('.apst');
   if(!c.querySelector('.apchk').checked){ st.className='st apst err'; st.textContent='Tick the box to confirm that you have reviewed this evaluation and approve it.'; return; }
   e.target.disabled=true; st.className='st apst'; st.textContent='Approving...';
-  run().withSuccessHandler(s=>{ D.toApprove=(D.toApprove||[]).filter(x=>x.no!==s.no); renderApprovals(); $('allSt').textContent='Approved: '+s.no+' '+(s.finalized?'(all approvals are in: confirmed)':'(thank you)'); })
+  run().withSuccessHandler(s=>{ D.toApprove=(D.toApprove||[]).filter(x=>x.no!==s.no); D.okMsg='Approved: '+s.no+' '+(s.finalized?'(all approvals are in: confirmed)':'(thank you)'); renderApprovals(); $('allSt').textContent=D.okMsg; })
     .withFailureHandler(er=>{ e.target.disabled=false; st.className='st apst err'; st.textContent=er.message;
         if(/Session expired/.test(er.message)){ T=''; store.del('st_tok'); show('pLogin'); msg('m1',er.message); } })
     .approveStudent(T, c.dataset.no, true);

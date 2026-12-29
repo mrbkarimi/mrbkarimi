@@ -253,7 +253,15 @@ function allStudents_() {
   return studentsOf_(sheet_('Students')).map(s => s.openI ? Object.assign(s, { finalized: false, finalizedAt: '', finalizedBy: '', juryNeed: '', invited: [], approvals: [], waiting: false }) : s);
 }
 function clearApproval_(sh, row) { sh.getRange(row, C.FIN, 1, 5).setValues([['', '', '', '', '']]); }   // Finalized at/by, approvals needed, jury invited, approvals
-function nameMap_(all) { const m = {}; all.forEach(x => { if (x.exEmail && !m[x.exEmail]) m[x.exEmail] = x.examiner; }); return m; }
+/** Jury members who have no students: { e-mail: name }. The admin adds them; they can sign in, be chosen as jury and approve. Kept for the next rounds. */
+function extraJury_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('EXTRA_JURY') || '{}') || {}; } catch (e) { return {}; } }
+/** e-mail -> name of everyone who can approve: the examiners of the list, then the extra jury members. */
+function nameMap_(all) {
+  const m = {}, x = extraJury_();
+  all.forEach(s => { if (s.exEmail && !m[s.exEmail]) m[s.exEmail] = s.examiner; });
+  Object.keys(x).forEach(e => { if (!m[e]) m[e] = x[e]; });
+  return m;
+}
 function juryView_(s, nameBy) {
   const out = s.approvals.map(a => ({ email: a.e, name: a.n || nameBy[a.e] || a.e, state: 'approved', at: a.t ? fmt_(a.t) : '' }));
   s.invited.forEach(e => { if (!s.approvals.some(a => a.e === e)) out.push({ email: e, name: nameBy[e] || e, state: 'pending', at: '' }); });
@@ -286,13 +294,14 @@ function parseId_(raw) {
   const n = normNo_(v);
   return validNo_(n) ? { type: 'no', key: n, ik: 'no:' + n } : null;
 }
-/** 'examiner' if the e-mail is an Examiner Email, 'student' if it is a student's E-mail or Second E-mail, else ''. */
+/** 'examiner' if the e-mail is an Examiner Email or an extra jury member, 'student' if it is a student's E-mail or Second E-mail, else ''. */
 function roleOf_(email, all) {
   let stu = false;
   for (let i = 0; i < all.length; i++) {
     if (all[i].exEmail === email) return 'examiner';
     if (normEmail_(all[i].email) === email || normEmail_(all[i].email2) === email) stu = true;
   }
+  if (extraJury_()[email]) return 'examiner';
   return stu ? 'student' : '';
 }
 
@@ -634,8 +643,8 @@ function getMyStudents(t) {
   const s = getSettings_(), w = windowState_(s), d = dueMs_(s);
   const all = allStudents_(), nameBy = nameMap_(all);
   const mine = all.filter(x => x.exEmail === email).sort((a, b) => a.no < b.no ? -1 : a.no > b.no ? 1 : 0);   // by student number
-  if (!mine.length) throw new Error('No students are assigned to this e-mail.');
-  return { name: mine[0].examiner, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
+  if (!mine.length && !extraJury_()[email]) throw new Error('No students are assigned to this e-mail.');
+  return { name: nameBy[email], juryOnly: !mine.length, email: email, open: w.open, reason: w.reason, announcement: s.announcement,
            title: s.title, dueMs: d, dueText: dueText_(d), serverNow: Date.now(), absentOn: !!s.absentOption, incOn: !!s.incompleteOption, incToUText: s.incompleteOption ? dueText_(localMs_(s.incToUDate)) : '', msgOn: !!s.messages, dates: importantDates_(s),
            required: requiredFor_(email),
            others: Object.keys(nameBy).filter(e => e !== email).map(e => ({ email: e, name: nameBy[e] })),
@@ -770,11 +779,11 @@ function submitForApproval(t, noRaw, invitedRaw) {
     if (st.openI) throw new Error('Grade I is assigned directly and does not need jury approval. When the student has finished, untick "Grade I", fill in the form and save it; then send it for approval.');
     if (!st.complete) throw new Error('Save the complete form first. Only a complete form can be sent for approval.');
     const need = requiredFor_(email), nameBy = nameMap_(all), others = Object.keys(nameBy).filter(e => e !== email);
-    if (need - 1 > others.length) throw new Error('The administrator requires ' + need + ' approvals, but there are only ' + (others.length + 1) + ' examiners. Ask the administrator to lower the number.');
+    if (need - 1 > others.length) throw new Error('The administrator requires ' + need + ' approvals, but there are only ' + (others.length + 1) + ' examiners and jury members. Ask the administrator to lower the number.');
     const inv = [], seen = {};
     (Array.isArray(invitedRaw) ? invitedRaw : []).forEach(e => { e = normEmail_(e); if (e && !seen[e]) { seen[e] = true; inv.push(e); } });
     if (inv.indexOf(email) >= 0) throw new Error('You cannot choose yourself: your own approval is counted when you send the form.');
-    inv.forEach(e => { if (!nameBy[e]) throw new Error(e + ' is not in the examiner list.'); });
+    inv.forEach(e => { if (!nameBy[e]) throw new Error(e + ' is not in the list of examiners and jury members.'); });
     if (inv.length !== need - 1) throw new Error(need === 1 ? 'No other jury member is needed for your forms.' : 'Choose exactly ' + (need - 1) + ' other jury member' + (need > 2 ? 's' : '') + ' to approve this form.');
     const ap = [{ e: email, n: st.examiner, t: new Date().toISOString() }], sh = sheet_('Students');
     sh.getRange(st.row, C.JURY_NEED, 1, 3).setValues([[need, inv.join(','), JSON.stringify(ap)]]);
@@ -890,6 +899,8 @@ function adminOverview(t) {
   return { settings: getSettings_(), nextReminder: reminderPreview_(getSettings_(), st), reminderWanted: wantsDaily_(getSettings_()), round: getSettings_().round, rounds: roundsList_(), tz: Session.getScriptTimeZone(), sheetUrl: db_().getUrl(), reminderScheduled: hasTrigger_(),
            dueText: dueText_(dueMs_(getSettings_())),
            examiners: Object.keys(ex).map(k => ex[k]), archived: archived,
+           extraJury: (function () { const x = extraJury_(); return Object.keys(x).map(e => ({ email: e, name: x[e], students: ex[e] ? ex[e].count : 0,
+             waiting: st.filter(s => s.waiting && s.invited.indexOf(e) >= 0 && !s.approvals.some(a => a.e === e)).length, approved: st.filter(s => s.approvals.some(a => a.e === e)).length })); })(),
            items: RATINGS.map(x => ({ k: x.k, g: x.g, label: x.label, text: x.text })),
            students: (function () { const nb = nameMap_(st), log = reportLog_(), ml = msgLog_(); return st.map(s => { const o = Object.assign({}, s); delete o.row; o.jury = juryView_(s, nb); o.needed = s.juryNeed;
              const ri = reportInfo_(s.no, log); o.repN = ri.sends; o.repAt = ri.last;
@@ -1036,7 +1047,7 @@ function buildReminders_(s, kind, ms, all) {
         block(inc ? 'Your students whose final grade is not confirmed by the jury yet: ' + mine.length : 'Your forms not confirmed yet: ' + mine.length + ' of your ' + (tot[e] || []).length + ' students:', mine) +
         block('Your students with grade I (incomplete): ' + gi.length, gi) +
         (gi.length ? 'When a student has finished, untick "Grade I", fill in the evaluation form to get S or U, and send it for jury approval' + (inc || iu === null ? '.' : ' no later than ' + dueText_(iu) + '. After that, a remaining grade I is changed to U automatically.') + '\n\n' : '') +
-        signIn + (inc ? '' : 'For each student with grade S or U: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n') };
+        signIn + (inc || !tot[e] ? '' : 'For each student with grade S or U: fill in the evaluation form, Save, click "Send for jury approval" and choose the jury member(s). When all have approved, print the form and sign it.\n') };
   });
 }
 
@@ -1143,6 +1154,43 @@ function adminSetJury(t, emailRaw, nRaw) {
 }
 
 /** Admin: unlock a confirmed form, or a form waiting for approval (for example after an examiner asks to correct it). */
+/** Adds a jury member who has no students, or corrects the name of one. */
+function adminAddJury(t, nameRaw, emailRaw) {
+  adm_(t);
+  const name = norm_(nameRaw).replace(/\s+/g, ' ').replace(/^[=+\-@]+/, '').trim(), email = normEmail_(emailRaw);
+  if (name.length < 3 || name.length > 80) throw new Error('Enter the full name of the jury member.');
+  if (!validEmail_(email)) throw new Error('Enter a valid e-mail address.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const all = allStudents_();
+    if (all.some(x => x.exEmail === email)) throw new Error('This e-mail already belongs to an examiner in the list, who can already be chosen as jury.');
+    if (all.some(x => normEmail_(x.email) === email || normEmail_(x.email2) === email)) throw new Error('This e-mail belongs to a student in the list.');
+    const m = extraJury_(), had = !!m[email];
+    if (!had && Object.keys(m).length >= 50) throw new Error('The limit is 50 extra jury members. Remove one first.');
+    m[email] = name;
+    PropertiesService.getScriptProperties().setProperty('EXTRA_JURY', JSON.stringify(m));
+    audit_('admin', had ? 'EXTRA_JURY_RENAMED' : 'EXTRA_JURY_ADDED', '', name + ' <' + email + '>');
+    return { name: name, email: email, renamed: had };
+  } finally { lock.releaseLock(); }
+}
+/** Removes an extra jury member. Approvals already given stay valid. */
+function adminRemoveJury(t, emailRaw) {
+  adm_(t);
+  const email = normEmail_(emailRaw), lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const m = extraJury_(), all = allStudents_();
+    if (!m[email]) throw new Error('This jury member is not in the list any more.');
+    const w = all.some(x => x.exEmail === email) ? [] : all.filter(x => x.waiting && x.invited.indexOf(email) >= 0 && !x.approvals.some(a => a.e === email));
+    if (w.length) throw new Error('Not removed: ' + w.length + ' form' + (w.length > 1 ? 's are' : ' is') + ' waiting for the approval of ' + m[email] + ' (' + w.slice(0, 5).map(x => x.no).join(', ') + '). The examiner must withdraw the request first.');
+    const name = m[email];
+    delete m[email];
+    PropertiesService.getScriptProperties().setProperty('EXTRA_JURY', JSON.stringify(m));
+    audit_('admin', 'EXTRA_JURY_REMOVED', '', name + ' <' + email + '>');
+    return { name: name, email: email };
+  } finally { lock.releaseLock(); }
+}
 function adminReopen(t, noRaw) {
   adm_(t);
   const no = normNo_(noRaw);
